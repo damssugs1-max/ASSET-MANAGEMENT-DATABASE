@@ -112,3 +112,21 @@ td a{color:var(--pri);font-weight:600;text-decoration:none}
 .pill button{border:0;background:none;cursor:pointer;color:#64748b;padding:2px 5px;font-size:13px}.pill button:hover{color:#dc2626}
 .mbox .row{margin-top:6px;flex-wrap:nowrap}
 @media(max-width:1000px){.opgrid,.mgrid{grid-template-columns:1fr}}
+
+/* barcode generator + list asset */
+.hero{display:flex;justify-content:space-between;align-items:center;gap:16px;background:linear-gradient(120deg,#0a1a45,#1d5fe0 60%,#7c3aed);color:#fff;border-radius:16px;padding:22px 26px;margin-bottom:18px}
+.hero b{display:block;font-size:22px;letter-spacing:-.3px}.hero span{opacity:.85;font-size:13.5px}
+.hstat{text-align:center;background:rgba(255,255,255,.15);padding:10px 22px;border-radius:12px;flex:none}.hstat b{font-size:28px}
+.bcgrid{display:grid;grid-template-columns:1.7fr 1fr;gap:18px;align-items:start}
+.bcinfo{margin:12px 0 8px;font-size:13px;font-weight:600;color:var(--pri)}
+.pick{max-height:360px}.pick thead th{position:sticky;top:0;z-index:1}
+.chk2{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);font-weight:500;margin:10px 0 0}.chk2 input{width:auto}
+.label{border-radius:12px;overflow:hidden;padding:0 8px 12px;-webkit-print-color-adjust:exact;print-color-adjust:exact;box-shadow:0 6px 16px -10px rgba(15,27,61,.4)}
+.label .co{background:#0f2a6b;color:#fff;margin:0 -8px 10px;padding:7px 4px;border:0;border-radius:0}
+.label .cd{display:inline-block;background:#eef3ff;color:#1d4ed8;padding:3px 12px;border-radius:99px;font-weight:700}
+.label .mt{font-size:11px;color:#64748b;margin-top:7px}.label .mt:empty{display:none}
+.lt th{white-space:nowrap}#laHead th{cursor:pointer;user-select:none}#laHead th:hover{background:#e9effb}
+.fr th{background:#fff;padding:6px 8px}.fr input,.fr select{padding:7px 8px;font-size:12.5px;min-width:110px}
+.pager{display:flex;gap:12px;align-items:center;justify-content:flex-end;margin-top:14px}
+@media(max-width:1000px){.bcgrid{grid-template-columns:1fr}.hero{flex-direction:column;align-items:flex-start}}
+@media print{.hero,.bcgrid{display:none!important}.label{box-shadow:none}}
