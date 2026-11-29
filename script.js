@@ -77,11 +77,11 @@ function renderActs(){ $('#tbAct').innerHTML = actRows(5); $('#tbHist').innerHTM
 
 const fotoCell = r => [['Kode Aset', r.fotoKode], ['Fisik Aset', r.fotoFisik]].filter(x=>x[1])
   .map(x=>`<a href="${esc(x[1])}" target="_blank" rel="noopener"><img class="tn" src="${esc(x[1])}" title="${x[0]}" loading="lazy" alt=""></a>`).join('') || '-';
-const peta = r => (r.lat !== null && r.lat !== undefined && r.lat !== '') ? `<a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">Lihat peta</a>` : '-';
+const peta = r => (r.lat !== null && r.lat !== undefined && r.lat !== '') ? `${r.alamat ? esc(r.alamat) + '<br>' : ''}<a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">Lihat peta</a>` : '-';
 function renderHasil(){
   const q = $('#hQ').value.toLowerCase(), st = $('#hStatus').value;
   const list = S.rows.filter(r=>(!st||cat(r)===st) && (r.kode+r.nama+r.lokasi).toLowerCase().includes(q)).slice(0,500);
-  $('#tbHasil').innerHTML = list.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td><td>${badge(r)}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.waktu||'-')}</td><td>${esc(r.petugas||'-')}</td><td>${fotoCell(r)}</td><td>${peta(r)}</td></tr>`).join('') || '<tr><td colspan="9" class="mut">Tidak ada data</td></tr>';
+  $('#tbHasil').innerHTML = list.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td><td>${badge(r)}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.waktu||'-')}</td><td>${esc(r.petugas||'-')}</td><td>${fotoCell(r)}</td><td style="white-space:normal;min-width:230px">${peta(r)}</td></tr>`).join('') || '<tr><td colspan="9" class="mut">Tidak ada data</td></tr>';
 }
 $('#hQ').oninput = renderHasil; $('#hStatus').onchange = renderHasil;
 
@@ -149,11 +149,40 @@ let photos = {kode:null, fisik:null}, geo = null, geoWatch = null, vStream = nul
 const JENIS = {kode:'Kode Aset', fisik:'Fisik Aset'};
 const gMsg = (m, err)=>{ const e=$('#gps'); e.textContent=m; e.style.color = err ? '#b91c1c' : '#16a34a'; };
 
+let lastGc = null, gcBusy = false;
+const jarak = (p, q)=>Math.hypot((p.lat-q.lat)*111000, (p.lng-q.lng)*111000*Math.cos(p.lat*Math.PI/180));
+function updateGps(){
+  if(!geo) return;
+  gMsg(geo.alamat ? `✔ Lokasi: ${geo.alamat} (±${geo.acc} m)` : `✔ GPS ${geo.lat.toFixed(5)}, ${geo.lng.toFixed(5)} (±${geo.acc} m) - mencari nama lokasi...`);
+}
+// koordinat -> nama tempat (OpenStreetMap Nominatim, cadangan BigDataCloud)
+async function reverseGeo(lat, lng){
+  const sig = ms=>{ const c = new AbortController(); setTimeout(()=>c.abort(), ms); return c.signal; };
+  const uniq = arr=>{ const seen = new Set(); return arr.filter(p=>p && !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase())); };
+  try{
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=id`, {signal:sig(8000)});
+    const a = (await r.json()).address || {};
+    const out = uniq([a.road, a.neighbourhood || a.quarter, a.village || a.suburb || a.hamlet, a.city_district, a.city || a.county || a.town || a.municipality, a.state]);
+    if(out.length >= 2) return out.join(', ');
+  }catch(e){}
+  try{
+    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=id`, {signal:sig(8000)});
+    const j = await r.json(), out = uniq([j.locality, j.city, j.principalSubdivision]);
+    if(out.length) return out.join(', ');
+  }catch(e){}
+  return '';
+}
+async function maybeGeocode(){
+  if(gcBusy || !geo || (lastGc && jarak(lastGc, geo) < 40)) return;
+  gcBusy = true; const g = {lat:geo.lat, lng:geo.lng};
+  try{ const a = await reverseGeo(g.lat, g.lng); if(a && geo){ geo.alamat = a; lastGc = g; } }catch(e){}
+  gcBusy = false; updateGps();
+}
 function startGeo(){
-  stopGeo(); geo = null; gMsg('Mencari lokasi GPS...');
+  stopGeo(); geo = null; lastGc = null; gMsg('Mencari lokasi GPS...');
   if(!navigator.geolocation) return gMsg('⚠ GPS tidak didukung perangkat ini', true);
   geoWatch = navigator.geolocation.watchPosition(
-    p=>{ geo = {lat:p.coords.latitude, lng:p.coords.longitude, acc:Math.round(p.coords.accuracy)}; gMsg(`✔ GPS: ${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)} (±${geo.acc} m)`); },
+    p=>{ geo = {lat:p.coords.latitude, lng:p.coords.longitude, acc:Math.round(p.coords.accuracy), alamat:(geo && geo.alamat) || ''}; updateGps(); maybeGeocode(); },
     e=>gMsg('⚠ Lokasi tidak tersedia: ' + (e.code===1 ? 'izin lokasi ditolak. Izinkan Lokasi di browser.' : e.message), true),
     {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
 }
@@ -188,18 +217,23 @@ async function openVid(which){
 function stopVid(){ if(vStream){ vStream.getTracks().forEach(t=>t.stop()); vStream = null; } $('#vbox').hidden = true; }
 
 // tempel info aset + GPS + waktu pengambilan ke foto
+function wrap(x, text, maxW){
+  const out = []; let line = '';
+  text.split(' ').forEach(w=>{ const t = line ? line + ' ' + w : w; if(x.measureText(t).width > maxW && line){ out.push(line); line = w; } else line = t; });
+  if(line) out.push(line); return out;
+}
 function stamp(src, w, h){
   const sc = Math.min(1, 1024/Math.max(w,h)), cw = Math.round(w*sc), ch = Math.round(h*sc);
   const c = document.createElement('canvas'); c.width = cw; c.height = ch;
   const x = c.getContext('2d'); x.drawImage(src, 0, 0, cw, ch);
+  const fs = Math.max(12, Math.round(cw/42)), lh = Math.round(fs*1.4), maxW = cw - fs*1.2;
+  x.font = `600 ${fs}px Arial, sans-serif`; x.textBaseline = 'top';
   const waktu = new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false}) + ' WIB';
-  const lines = [`[${JENIS[vWhich]}] ${curAsset.kode} - ${curAsset.nama}`,
-    geo ? `Lokasi: ${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)} (±${geo.acc} m)` : 'Lokasi: tidak tersedia',
-    'Waktu: ' + waktu];
-  const fs = Math.max(12, Math.round(cw/42)), lh = Math.round(fs*1.4), bh = lines.length*lh + fs;
+  const loc = !geo ? 'Lokasi: tidak tersedia' : 'Lokasi: ' + (geo.alamat || `${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)}`);
+  const lines = [...wrap(x, `[${JENIS[vWhich]}] ${curAsset.kode} - ${curAsset.nama}`, maxW).slice(0,2), ...wrap(x, loc, maxW).slice(0,3), 'Waktu: ' + waktu];
+  const bh = lines.length*lh + fs;
   x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, ch-bh, cw, bh);
-  x.fillStyle = '#fff'; x.font = `600 ${fs}px Arial, sans-serif`; x.textBaseline = 'top';
-  lines.forEach((t,i)=>x.fillText(t, fs*.6, ch-bh + fs*.5 + i*lh, cw-fs));
+  x.fillStyle = '#fff'; lines.forEach((t,i)=>x.fillText(t, fs*.6, ch-bh + fs*.5 + i*lh));
   return c.toDataURL('image/jpeg', .65);
 }
 $$('[data-shot]').forEach(b=>b.onclick = ()=>openVid(b.dataset.shot));
@@ -220,7 +254,7 @@ $('#oSave').onclick = guard(async ()=>{
     const [fk, ff] = await Promise.all([up('kode'), up('fisik')]);
     const r = await api('saveOpname', {kode:curAsset.kode, periode:cfg.periode, petugas:cfg.petugas, lokasiAktual:$('#oLokA').value,
       kondisi:$('#oKon').value, catatan:$('#oCat').value, fotoKode:fk, fotoFisik:ff,
-      lat: geo ? geo.lat : null, lng: geo ? geo.lng : null, akurasi: geo ? geo.acc : null});
+      alamat: geo ? (geo.alamat || '') : '', lat: geo ? geo.lat : null, lng: geo ? geo.lng : null, akurasi: geo ? geo.acc : null});
     $('#dlg').close(); toast(`✔ ${r.nama} → ${r.status}`); refresh();
   } finally { b.disabled = false; b.textContent = 'Simpan Opname'; }
 });
@@ -267,7 +301,7 @@ $('#camFile').onchange = e=>{
 
 /* ---------- Laporan, pengaturan, lain-lain ---------- */
 $('#btnXls').onclick = ()=>{
-  const data = [['Kode','Nama','Lokasi','Status','Kondisi','Waktu','Petugas','Catatan','Foto Kode Aset','Foto Fisik Aset','Latitude','Longitude'], ...S.rows.map(r=>[r.kode,r.nama,r.lokasi,CAT[cat(r)][0],r.kondisi,r.waktu,r.petugas,r.catatan,r.fotoKode||'',r.fotoFisik||'',r.lat??'',r.lng??''])];
+  const data = [['Kode','Nama','Lokasi','Status','Kondisi','Waktu','Petugas','Catatan','Foto Kode Aset','Foto Fisik Aset','Alamat Lokasi','Latitude','Longitude'], ...S.rows.map(r=>[r.kode,r.nama,r.lokasi,CAT[cat(r)][0],r.kondisi,r.waktu,r.petugas,r.catatan,r.fotoKode||'',r.fotoFisik||'',r.alamat||'',r.lat??'',r.lng??''])];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'Opname');
   XLSX.writeFile(wb, `laporan_opname_${cfg.periode}.xlsx`);
 };
