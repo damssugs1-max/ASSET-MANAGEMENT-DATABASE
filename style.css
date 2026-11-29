@@ -88,3 +88,14 @@ dialog{border:0;border-radius:18px;padding:24px;width:min(560px,94vw);box-shadow
 }
 @media(max-width:520px){.kpis,.acts{grid-template-columns:1fr}.kpi b{font-size:26px}.usr{border:0;padding:0}}
 @media print{body{background:#fff}.side,.top,.noprint,.toast,.scrim{display:none!important}main{padding:0}.card{border:0;box-shadow:none;padding:0}.pg{display:none!important}.pg.on{display:block!important}#printArea{gap:6px}}
+
+/* dokumentasi foto */
+dialog{width:min(640px,94vw);max-height:92vh;overflow:auto}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.slot{border:1.5px dashed #b9c8e8;border-radius:12px;padding:12px;background:#f8faff;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.slot.done{border-style:solid;border-color:#86efac;background:#f0fdf4}
+.pv img{width:100%;border-radius:8px;display:block}
+#vbox{margin-top:14px}#vbox video{width:100%;border-radius:12px;background:#000;max-height:60vh}
+.tn{width:38px;height:38px;object-fit:cover;border-radius:6px;margin-right:4px;border:1px solid var(--line);vertical-align:middle}
+td a{color:var(--pri);font-weight:600;text-decoration:none}
+@media(max-width:520px){.photos{grid-template-columns:1fr}}
