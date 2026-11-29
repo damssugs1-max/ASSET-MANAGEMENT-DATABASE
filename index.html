@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AssetPro – Asset Management System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M7 18a4 4 0 010-8 5 5 0 019.5-1A4.5 4.5 0 0117 18M12 12v7M9 14l3-3 3 3"/></symbol>
+<symbol id="i-barcode" viewBox="0 0 24 24"><path d="M4 5v14M7 5v14M11 5v14M14 5v14M17 5v14M20 5v14"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M4 12h16"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 100-7 3.5 3.5 0 000 7z"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></symbol>
+<symbol id="i-report" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8M3 3v5h5M12 7v5l3 2"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 6v8M12 18v.01"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</defs></svg>
+
+<div class="app">
+<aside class="side" id="side">
+  <div class="logo"><div class="lg"><svg class="i"><use href="#i-box"/></svg></div><div><b>AssetPro</b><small>Asset Management System</small></div></div>
+  <nav id="menu">
+    <a data-p="dashboard" class="on"><svg class="i"><use href="#i-home"/></svg>Dashboard</a>
+    <a data-p="upload"><svg class="i"><use href="#i-upload"/></svg>Upload Master Excel</a>
+    <a data-p="barcode"><svg class="i"><use href="#i-barcode"/></svg>Barcode Generator</a>
+    <a data-p="opname"><svg class="i"><use href="#i-scan"/></svg>Stock Opname</a>
+    <a data-p="scan"><svg class="i"><use href="#i-camera"/></svg>Scan Kamera</a>
+    <a data-p="hasil"><svg class="i"><use href="#i-list"/></svg>Hasil Pemeriksaan</a>
+    <a data-p="laporan"><svg class="i"><use href="#i-report"/></svg>Laporan</a>
+    <a data-p="riwayat"><svg class="i"><use href="#i-history"/></svg>Riwayat Aktivitas</a>
+    <a data-p="setelan"><svg class="i"><use href="#i-gear"/></svg>Pengaturan</a>
+  </nav>
+  <div class="promo"><b>Kelola Aset</b><span>Lebih Mudah &amp; Efisien</span></div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<div class="main">
+<header class="top">
+  <button class="ib" id="burger"><svg class="i"><use href="#i-menu"/></svg></button>
+  <div class="ttl"><b id="pTitle">Dashboard</b><small id="pSub">Ringkasan kondisi aset perusahaan Anda</small></div>
+  <div class="tr">
+    <span class="chip" id="today"></span>
+    <button class="ib bell" id="bell"><svg class="i"><use href="#i-bell"/></svg><em id="bellN">0</em></button>
+    <div class="usr"><i id="avatar">A</i><span id="uname">Admin</span></div>
+  </div>
+</header>
+
+<main>
+<!-- DASHBOARD -->
+<section class="pg on" id="p-dashboard">
+  <div class="kpis">
+    <div class="kpi"><div class="ko b"><svg class="i"><use href="#i-box"/></svg></div><div><span>Total Aset</span><b id="kTotal">0</b><small>Data dari Excel</small></div></div>
+    <div class="kpi"><div class="ko g"><svg class="i"><use href="#i-ok"/></svg></div><div><span>Sudah di-Scan</span><b id="kSudah">0</b><small class="gt" id="kSudahP">0% dari total</small></div></div>
+    <div class="kpi"><div class="ko o"><svg class="i"><use href="#i-warn"/></svg></div><div><span>Belum di-Scan</span><b id="kBelum">0</b><small id="kBelumP">0% dari total</small></div></div>
+    <div class="kpi"><div class="ko p"><svg class="i"><use href="#i-barcode"/></svg></div><div><span>Barcode Dibuat</span><b id="kQr">0</b><small>Siap digunakan</small></div></div>
+  </div>
+  <div class="two">
+    <div class="card"><h3><svg class="i"><use href="#i-report"/></svg>Progress Stock Opname <em class="mut" id="perLbl"></em></h3>
+      <div class="prog">
+        <div class="ring" id="ring"><div><b id="ringP">0%</b><small>Selesai</small></div></div>
+        <ul class="lg2"><li><i class="d bl"></i>Sudah di-Scan<b id="lgS">0</b></li><li><i class="d gr"></i>Belum di-Scan<b id="lgB">0</b></li><li class="tot">Total Aset<b id="lgT">0</b></li></ul>
+        <div class="chart" id="chart"></div>
+      </div></div>
+    <div class="card"><h3><svg class="i"><use href="#i-list"/></svg>Status Aset</h3>
+      <div class="stat"><div class="donut" id="donut"></div><ul class="lg2" id="stLegend"></ul></div></div>
+  </div>
+  <div class="acts">
+    <a class="act a1" data-go="upload"><svg class="i"><use href="#i-upload"/></svg><b>Upload Master Excel</b><span>Import data aset dari file Excel secara cepat</span></a>
+    <a class="act a2" data-go="barcode"><svg class="i"><use href="#i-barcode"/></svg><b>Barcode Generator</b><span>Buat dan cetak barcode untuk aset Anda</span></a>
+    <a class="act a3" data-go="scan"><svg class="i"><use href="#i-camera"/></svg><b>Scan Kamera</b><span>Scan barcode dengan kamera HP Anda</span></a>
+    <a class="act a4" data-go="opname"><svg class="i"><use href="#i-list"/></svg><b>Stock Opname</b><span>Lakukan pemeriksaan aset secara langsung</span></a>
+  </div>
+  <div class="two b">
+    <div class="card"><h3><svg class="i"><use href="#i-clock"/></svg>Aktivitas Terbaru <a class="lnk" data-go="riwayat">Lihat Semua →</a></h3>
+      <div class="tw"><table><thead><tr><th>Waktu</th><th>Aktivitas</th><th>User</th><th>Detail</th></tr></thead><tbody id="tbAct"></tbody></table></div></div>
+    <div class="card"><h3><svg class="i"><use href="#i-bolt"/></svg>Quick Access</h3>
+      <div class="qa"><a data-go="laporan">Lihat Laporan</a><a id="qaTpl">Download Template Excel</a><a id="qaHelp">Panduan Pengguna</a><a id="qaAdm">Hubungi Admin</a></div></div>
+  </div>
+</section>
+
+<!-- UPLOAD -->
+<section class="pg" id="p-upload">
+  <div class="card"><h3>Upload Master Excel</h3>
+    <p class="mut">Kolom yang dibaca: <b>Kode Aset</b> (opsional, kosong = otomatis), <b>Nama Aset</b>, <b>Kategori</b>, <b>Lokasi</b>.</p>
+    <div class="drop"><input type="file" id="xlsFile" accept=".xlsx,.xls,.csv"><span id="xlsInfo">Pilih file Excel / CSV</span></div>
+    <div class="row"><button class="btn" id="btnImport" disabled>Import ke Database</button><button class="btn sec" id="btnTpl">Download Template</button></div>
+    <div class="bar" id="impBar" hidden><i></i></div>
+  </div>
+  <div class="card"><h3>Tambah Aset Manual</h3>
+    <div class="grid"><div><label>Kode (opsional)</label><input id="mKode"></div><div><label>Nama Aset *</label><input id="mNama"></div><div><label>Kategori</label><input id="mKat"></div><div><label>Lokasi</label><input id="mLok"></div></div>
+    <div class="row"><button class="btn" id="btnAdd">Simpan Aset</button></div></div>
+</section>
+
+<!-- BARCODE -->
+<section class="pg" id="p-barcode">
+  <div class="card noprint"><h3>Barcode Generator (QR Code)</h3>
+    <div class="grid"><div><label>Cari aset</label><input id="bcQ" placeholder="Kode / nama / lokasi"></div>
+    <div><label>Judul label (opsional)</label><input id="bcTitle" placeholder="Nama perusahaan"></div>
+    <div><label>Ukuran QR</label><select id="bcSize"><option value="100">Kecil</option><option value="140" selected>Sedang</option><option value="180">Besar</option></select></div></div>
+    <div class="row"><button class="btn" id="bcGen">Buat Label</button><button class="btn sec" id="bcAll">Centang / Lepas Semua</button><button class="btn sec" id="bcPrint">Cetak / Simpan PDF</button></div>
+    <p class="mut">Jika tidak ada yang dicentang, label dibuat untuk semua hasil pencarian (maks. 500 per sekali buat).</p>
+    <div class="tw pick"><table><tbody id="tbPick"></tbody></table></div></div>
+  <div class="card"><div id="printArea"></div></div>
+</section>
+
+<!-- OPNAME -->
+<section class="pg" id="p-opname">
+  <div class="card"><h3>Stock Opname</h3>
+    <p class="mut">Ketik kode aset atau gunakan scanner barcode USB lalu tekan Enter.</p>
+    <div class="row"><div style="flex:1;min-width:220px"><label>Kode Aset</label><input id="mCode" placeholder="AST-00001" autofocus></div><button class="btn" id="btnFind">Cari Aset</button></div></div>
+</section>
+
+<!-- SCAN -->
+<section class="pg" id="p-scan">
+  <div class="card"><h3>Scan Kamera</h3>
+    <div class="row" style="margin-top:0"><button class="btn" id="camOn">Mulai Kamera</button><button class="btn sec" id="camOff" hidden>Stop Kamera</button>
+      <label class="btn sec" style="margin:0">Scan dari Foto<input type="file" id="camFile" accept="image/*" capture="environment" hidden></label></div>
+    <p id="camInfo" class="mut"></p><div id="reader"></div></div>
+</section>
+
+<!-- HASIL -->
+<section class="pg" id="p-hasil">
+  <div class="card"><h3>Hasil Pemeriksaan</h3>
+    <div class="row" style="margin-top:0"><div><label>Status</label><select id="hStatus"><option value="">Semua</option><option value="ok">Sesuai</option><option value="nf">Belum Ditemukan</option><option value="rl">Pindah Lokasi</option><option value="dm">Rusak / Hilang</option></select></div>
+    <div style="flex:1;min-width:200px"><label>Cari</label><input id="hQ" placeholder="Kode / nama / lokasi"></div></div>
+    <div class="tw"><table><thead><tr><th>Kode</th><th>Nama</th><th>Lokasi</th><th>Status</th><th>Kondisi</th><th>Waktu</th><th>Petugas</th></tr></thead><tbody id="tbHasil"></tbody></table></div></div>
+</section>
+
+<!-- LAPORAN -->
+<section class="pg" id="p-laporan">
+  <div class="card"><h3>Laporan Stock Opname</h3><div class="stats" id="lapStats"></div>
+    <div class="row"><button class="btn" id="btnXls">Export Excel</button><button class="btn sec" id="btnLapPrint">Cetak</button></div></div>
+</section>
+
+<!-- RIWAYAT -->
+<section class="pg" id="p-riwayat">
+  <div class="card"><h3>Riwayat Aktivitas</h3><div class="tw"><table><thead><tr><th>Waktu</th><th>Aktivitas</th><th>User</th><th>Detail</th></tr></thead><tbody id="tbHist"></tbody></table></div></div>
+</section>
+
+<!-- PENGATURAN -->
+<section class="pg" id="p-setelan">
+  <div class="card"><h3>Pengaturan</h3>
+    <div class="grid"><div><label>Periode Opname (contoh 2026-11)</label><input id="sPeriode"></div><div><label>Nama Petugas</label><input id="sUser"></div><div><label>Nama Perusahaan (judul label)</label><input id="sCo"></div></div>
+    <div class="row"><button class="btn" id="btnSet">Simpan Pengaturan</button></div></div>
+</section>
+</main>
+</div>
+</div>
+
+<dialog id="dlg"><form method="dialog" onsubmit="return false">
+  <h3>Konfirmasi Aset</h3>
+  <div class="grid"><div><label>Kode</label><input id="oKode" readonly></div><div><label>Nama Aset</label><input id="oNama" readonly></div>
+  <div><label>Lokasi Sistem</label><input id="oLokS" readonly></div><div><label>Lokasi Aktual</label><input id="oLokA"></div>
+  <div><label>Kondisi</label><select id="oKon"><option>Baik</option><option>Rusak Ringan</option><option>Rusak Berat</option><option>Hilang</option></select></div>
+  <div><label>Catatan</label><input id="oCat"></div></div>
+  <div class="row"><button class="btn" id="oSave">Simpan Opname</button><button class="btn sec" id="oCancel">Batal</button></div>
+</form></dialog>
+<div class="toast" id="toast"></div>
+<script src="script.js"></script>
+</body>
+</html>

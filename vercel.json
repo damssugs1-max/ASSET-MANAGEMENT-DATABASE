@@ -1,0 +1,9 @@
+{
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "Permissions-Policy", "value": "camera=(self)" },
+      { "key": "X-Content-Type-Options", "value": "nosniff" }
+    ] }
+  ],
+  "crons": [ { "path": "/api/proxy?test=1", "schedule": "0 3 * * *" } ]
+}

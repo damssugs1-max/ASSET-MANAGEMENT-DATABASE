@@ -1,0 +1,224 @@
+/* AssetPro – logika aplikasi. Data: Google Sheet via /api/proxy (Apps Script) */
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now = new Date(), nf = n => Number(n).toLocaleString('id-ID');
+const cfg = Object.assign({periode: now.toISOString().slice(0,7), petugas: '', co: ''}, JSON.parse(localStorage.getItem('assetpro') || '{}'));
+let S = {total:0, sudah:0, belum:0, rows:[]}, xlsRows = [], scanner = null, curAsset = null;
+
+const CAT = { ok:['Sesuai','#16a34a'], nf:['Belum Ditemukan','#f59e0b'], rl:['Pindah Lokasi','#3b82f6'], dm:['Rusak / Hilang','#ef4444'] };
+const cat = r => r.status === 'Belum Opname' ? 'nf' : /^(Rusak|Hilang)/.test(r.kondisi) ? 'dm' : r.status === 'Lokasi Berbeda' ? 'rl' : 'ok';
+const badge = r => { const c = cat(r); return `<span class="badge s-${c}">${CAT[c][0]}</span>`; };
+
+async function api(fn, ...args){
+  const r = await fetch('/api/proxy', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({fn, args})});
+  const t = await r.text(); let j;
+  try { j = JSON.parse(t); }
+  catch(e){ throw new Error('API tidak merespons (HTTP ' + r.status + '). ' + (r.status===404 ? 'File api/proxy.js tidak ada di deployment Vercel.' : 'Cek Vercel → Logs. Balasan: ' + t.slice(0,80))); }
+  if(!j.ok) throw new Error(j.error || 'Terjadi kesalahan');
+  return j.data;
+}
+let tt; function toast(m){ const t=$('#toast'); t.textContent=m; t.style.display='block'; clearTimeout(tt); tt=setTimeout(()=>t.style.display='none',3200); }
+const guard = fn => async (...a) => { try { await fn(...a); } catch(e){ toast('⚠ ' + (e.message||e)); } };
+
+/* ---------- Navigasi ---------- */
+const TITLES = {dashboard:['Dashboard','Ringkasan kondisi aset perusahaan Anda'], upload:['Upload Master Excel','Import data aset dari file Excel'], barcode:['Barcode Generator','Buat dan cetak QR code aset'], opname:['Stock Opname','Pemeriksaan aset secara langsung'], scan:['Scan Kamera','Scan QR dengan kamera perangkat'], hasil:['Hasil Pemeriksaan','Status pemeriksaan setiap aset'], laporan:['Laporan','Ringkasan dan ekspor data'], riwayat:['Riwayat Aktivitas','Log pemeriksaan terbaru'], setelan:['Pengaturan','Periode, petugas, dan label']};
+function go(p){
+  $$('.pg').forEach(x=>x.classList.toggle('on', x.id==='p-'+p));
+  $$('#menu a').forEach(x=>x.classList.toggle('on', x.dataset.p===p));
+  $('#pTitle').textContent = TITLES[p][0]; $('#pSub').textContent = TITLES[p][1];
+  $('#side').classList.remove('open'); $('#scrim').classList.remove('show');
+  if(p!=='scan') stopCam();
+  if(p==='opname') setTimeout(()=>$('#mCode').focus(), 100);
+  window.scrollTo(0,0);
+}
+$$('#menu a').forEach(a=>a.onclick=()=>go(a.dataset.p));
+document.addEventListener('click', e=>{ const g=e.target.closest('[data-go]'); if(g) go(g.dataset.go); });
+$('#burger').onclick = ()=>{ $('#side').classList.add('open'); $('#scrim').classList.add('show'); };
+$('#scrim').onclick = ()=>{ $('#side').classList.remove('open'); $('#scrim').classList.remove('show'); };
+
+/* ---------- Data & render ---------- */
+const refresh = guard(async ()=>{ S = await api('getRekap', cfg.periode); render(); });
+
+function render(){
+  const pct = S.total ? S.sudah / S.total * 100 : 0, f1 = n => n.toFixed(1).replace('.', ',');
+  $('#kTotal').textContent = nf(S.total); $('#kQr').textContent = nf(S.total);
+  $('#kSudah').textContent = nf(S.sudah); $('#kBelum').textContent = nf(S.belum);
+  $('#kSudahP').textContent = f1(pct) + '% dari total'; $('#kBelumP').textContent = f1(100-pct) + '% dari total';
+  $('#ring').style.setProperty('--p', pct); $('#ringP').textContent = f1(pct) + '%';
+  $('#lgS').textContent = nf(S.sudah); $('#lgB').textContent = nf(S.belum); $('#lgT').textContent = nf(S.total);
+  $('#perLbl').textContent = 'Periode ' + cfg.periode;
+  // status donut
+  const cnt = {ok:0,nf:0,rl:0,dm:0}; S.rows.forEach(r=>cnt[cat(r)]++);
+  let acc = 0, stops = [];
+  Object.keys(CAT).forEach(k=>{ const a = S.total ? cnt[k]/S.total*100 : 0; stops.push(`${CAT[k][1]} ${acc}% ${acc+a}%`); acc += a; });
+  $('#donut').style.setProperty('--c', stops.join(',') || '#e2e8f0 0 100%');
+  $('#stLegend').innerHTML = Object.keys(CAT).map(k=>`<li><i class="d" style="background:${CAT[k][1]}"></i>${CAT[k][0]}<b>${nf(cnt[k])} (${S.total?(cnt[k]/S.total*100).toFixed(1).replace('.',','):0}%)</b></li>`).join('');
+  $('#bellN').textContent = cnt.rl + cnt.dm;
+  // laporan
+  $('#lapStats').innerHTML = `<div><b>${nf(S.total)}</b>Total Aset</div>` + Object.keys(CAT).map(k=>`<div><b style="color:${CAT[k][1]}">${nf(cnt[k])}</b>${CAT[k][0]}</div>`).join('');
+  lineChart(); renderActs(); renderHasil(); renderPick();
+}
+
+function lineChart(){
+  const m = {}; S.rows.filter(r=>r.waktu).forEach(r=>{ const d=r.waktu.slice(0,10); m[d]=(m[d]||0)+1; });
+  const days = Object.keys(m).sort(), el = $('#chart');
+  if(!days.length){ el.innerHTML = '<p class="mut">Belum ada data opname pada periode ini.</p>'; return; }
+  let c = 0; const v = days.map(d=>c+=m[d]), W=520, H=210, p=36, mx = Math.max(S.total, c, 1);
+  const x = i => p + (days.length>1 ? i*(W-p*2)/(days.length-1) : (W-p*2)/2), y = n => H-p-(n/mx)*(H-p*2);
+  const pts = v.map((n,i)=>`${x(i)},${y(n)}`).join(' ');
+  const grid = [0,.25,.5,.75,1].map(t=>`<line x1="${p}" x2="${W-p}" y1="${y(mx*t)}" y2="${y(mx*t)}" stroke="#e5eaf3"/><text x="${p-6}" y="${y(mx*t)+4}" text-anchor="end" font-size="10" fill="#64748b">${nf(Math.round(mx*t))}</text>`).join('');
+  const lbl = days.map((d,i)=>(days.length<9||i%Math.ceil(days.length/8)===0)?`<text x="${x(i)}" y="${H-12}" text-anchor="middle" font-size="10" fill="#64748b">${d.slice(8)}/${d.slice(5,7)}</text>`:'').join('');
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${grid}${lbl}<polygon points="${x(0)},${y(0)} ${pts} ${x(days.length-1)},${y(0)}" fill="rgba(29,95,224,.12)"/><polyline points="${pts}" fill="none" stroke="#1d5fe0" stroke-width="2.5"/>${v.map((n,i)=>`<circle cx="${x(i)}" cy="${y(n)}" r="3.5" fill="#1d5fe0"/>`).join('')}</svg>`;
+}
+
+const actRows = n => [...S.rows].filter(r=>r.waktu).sort((a,b)=>b.waktu.localeCompare(a.waktu)).slice(0,n)
+  .map(r=>`<tr><td>${esc(r.waktu)}</td><td>Scan Aset Berhasil</td><td>${esc(r.petugas||'-')}</td><td>${esc(r.nama)} &nbsp;${badge(r)}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada aktivitas</td></tr>';
+function renderActs(){ $('#tbAct').innerHTML = actRows(5); $('#tbHist').innerHTML = actRows(300); }
+
+function renderHasil(){
+  const q = $('#hQ').value.toLowerCase(), st = $('#hStatus').value;
+  const list = S.rows.filter(r=>(!st||cat(r)===st) && (r.kode+r.nama+r.lokasi).toLowerCase().includes(q)).slice(0,500);
+  $('#tbHasil').innerHTML = list.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td><td>${badge(r)}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.waktu||'-')}</td><td>${esc(r.petugas||'-')}</td></tr>`).join('') || '<tr><td colspan="7" class="mut">Tidak ada data</td></tr>';
+}
+$('#hQ').oninput = renderHasil; $('#hStatus').onchange = renderHasil;
+
+/* ---------- Upload Excel ---------- */
+const hdr = (o, keys) => { const k = Object.keys(o).find(h=>keys.some(x=>h.toLowerCase().replace(/[^a-z]/g,'').includes(x))); return k ? String(o[k]).replace(/[;\n\t]/g,' ').trim() : ''; };
+$('#xlsFile').onchange = e=>{
+  const f = e.target.files[0]; if(!f) return;
+  const fr = new FileReader();
+  fr.onload = ev=>{
+    const wb = XLSX.read(ev.target.result, {type:'array'});
+    const js = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:''});
+    xlsRows = js.map(o=>[hdr(o,['nama']), hdr(o,['kategori']), hdr(o,['lokasi']), hdr(o,['kode'])]).filter(r=>r[0]);
+    $('#xlsInfo').textContent = f.name + ' – ' + nf(xlsRows.length) + ' aset terbaca';
+    $('#btnImport').disabled = !xlsRows.length;
+    if(!xlsRows.length) toast('Kolom "Nama Aset" tidak ditemukan');
+  };
+  fr.readAsArrayBuffer(f);
+};
+$('#btnImport').onclick = guard(async ()=>{
+  const b = $('#btnImport'); b.disabled = true; $('#impBar').hidden = false;
+  let done = 0, added = 0;
+  for(let i=0; i<xlsRows.length; i+=150){
+    const part = xlsRows.slice(i, i+150);
+    added += await api('addAssetsBulk', part.map(r=>r.join(';')).join('\n'));
+    done += part.length; $('#impBar i').style.width = (done/xlsRows.length*100)+'%';
+  }
+  toast(`✔ ${nf(added)} aset tersimpan`); xlsRows = []; $('#xlsInfo').textContent = 'Pilih file Excel / CSV'; $('#xlsFile').value=''; $('#impBar').hidden = true; refresh();
+});
+const tpl = ()=>{ const ws = XLSX.utils.aoa_to_sheet([['Kode Aset','Nama Aset','Kategori','Lokasi'],['AST-00001','Laptop Dell Latitude','Elektronik','Ruang IT']]); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Aset'); XLSX.writeFile(wb, 'template_aset.xlsx'); };
+$('#btnTpl').onclick = $('#qaTpl').onclick = tpl;
+$('#btnAdd').onclick = guard(async ()=>{
+  const k = await api('addAsset', {kode:$('#mKode').value, nama:$('#mNama').value, kategori:$('#mKat').value, lokasi:$('#mLok').value});
+  toast('Tersimpan: ' + k); ['#mKode','#mNama','#mKat','#mLok'].forEach(i=>$(i).value=''); refresh();
+});
+
+/* ---------- Barcode ---------- */
+function renderPick(){
+  const q = $('#bcQ').value.toLowerCase();
+  $('#tbPick').innerHTML = S.rows.filter(r=>(r.kode+r.nama+r.lokasi).toLowerCase().includes(q)).slice(0,300)
+    .map(r=>`<tr><td style="width:34px"><input type="checkbox" class="chk" value="${esc(r.kode)}"></td><td>${esc(r.kode)}</td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td></tr>`).join('');
+}
+$('#bcQ').oninput = renderPick;
+$('#bcAll').onclick = ()=>{ const c=$$('.chk'), all=c.every(x=>x.checked); c.forEach(x=>x.checked=!all); };
+$('#bcGen').onclick = ()=>{
+  const sel = new Set($$('.chk:checked').map(c=>c.value)), q = $('#bcQ').value.toLowerCase();
+  const list = (sel.size ? S.rows.filter(r=>sel.has(r.kode)) : S.rows.filter(r=>(r.kode+r.nama+r.lokasi).toLowerCase().includes(q))).slice(0,500);
+  if(!list.length) return toast('Tidak ada aset');
+  const size = +$('#bcSize').value, area = $('#printArea');
+  area.style.setProperty('--w', (size+30)+'px'); area.innerHTML = '';
+  list.forEach(a=>{
+    const d = document.createElement('div'); d.className = 'label';
+    d.innerHTML = '<div class="co"></div><div class="qr"></div><div class="nm"></div><div class="cd"></div>';
+    d.querySelector('.co').textContent = $('#bcTitle').value.trim() || cfg.co;
+    d.querySelector('.nm').textContent = a.nama;   // nama aset di bawah QR
+    d.querySelector('.cd').textContent = a.kode;   // kode aset di bawah nama
+    area.appendChild(d);
+    new QRCode(d.querySelector('.qr'), {text:a.kode, width:size, height:size, correctLevel:QRCode.CorrectLevel.M});
+  });
+  toast(list.length + ' label dibuat');
+};
+$('#bcPrint').onclick = ()=>{ if(!$('#printArea').children.length) $('#bcGen').click(); setTimeout(()=>window.print(), 400); };
+
+/* ---------- Opname (form bersama) ---------- */
+function openForm(code){
+  code = String(code||'').trim().toLowerCase(); if(!code) return;
+  const a = S.rows.find(r=>r.kode.toLowerCase()===code);
+  if(!a) return toast('Aset tidak ditemukan: ' + code);
+  curAsset = a; if(navigator.vibrate) navigator.vibrate(100);
+  $('#oKode').value = a.kode; $('#oNama').value = a.nama; $('#oLokS').value = a.lokasi; $('#oLokA').value = a.lokasi;
+  $('#oKon').value = /^(Rusak|Hilang)/.test(a.kondisi||'') ? a.kondisi : 'Baik'; $('#oCat').value = '';
+  $('#dlg').showModal();
+}
+$('#btnFind').onclick = ()=>{ openForm($('#mCode').value); $('#mCode').value=''; };
+$('#mCode').onkeydown = e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#btnFind').click(); } };
+$('#oCancel').onclick = ()=>$('#dlg').close();
+$('#oSave').onclick = guard(async ()=>{
+  const b = $('#oSave'); b.disabled = true;
+  try{
+    const r = await api('saveOpname', {kode:curAsset.kode, periode:cfg.periode, petugas:cfg.petugas, lokasiAktual:$('#oLokA').value, kondisi:$('#oKon').value, catatan:$('#oCat').value});
+    $('#dlg').close(); toast(`✔ ${r.nama} → ${r.status}`); refresh();
+  } finally { b.disabled = false; }
+});
+
+/* ---------- Kamera ---------- */
+const camMsg = (m, err)=>{ const e=$('#camInfo'); e.textContent=m; e.style.color = err ? '#b91c1c' : '#16a34a'; };
+function camErr(e){
+  const n = (e&&e.name)||'', m = String((e&&e.message)||e);
+  if(!window.isSecureContext) return '⚠ Halaman harus HTTPS agar kamera bisa dipakai.';
+  if(n==='NotAllowedError' || /permission|denied/i.test(m)) return '⚠ Izin kamera ditolak. Klik ikon gembok di address bar → izinkan Kamera, lalu muat ulang.';
+  if(n==='NotFoundError') return '⚠ Kamera tidak ditemukan (perangkat tanpa webcam?). Gunakan HP atau scanner USB.';
+  if(n==='NotReadableError') return '⚠ Kamera sedang dipakai aplikasi lain. Tutup lalu coba lagi.';
+  return '⚠ Gagal membuka kamera: ' + n + ' ' + m;
+}
+async function startCam(){
+  if(scanner) return;
+  if(typeof Html5Qrcode==='undefined') return camMsg('⚠ Library scanner gagal dimuat. Cek internet.', true);
+  camMsg('Membuka kamera...'); $('#camInfo').style.color='';
+  const inst = new Html5Qrcode('reader', {formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE], experimentalFeatures:{useBarCodeDetectorIfSupported:true}, verbose:false});
+  const cf = {fps:10, qrbox:(w,h)=>{ const s=Math.floor(Math.min(w,h)*.7); return {width:s,height:s}; }}, tries = []; let last = null;
+  try{
+    const cams = await Html5Qrcode.getCameras();
+    if(cams.length){ const back = cams.find(c=>/back|rear|environment|belakang/i.test(c.label)) || cams[cams.length-1]; tries.push(back.id, ...cams.filter(c=>c.id!==back.id).map(c=>c.id)); }
+  }catch(e){ last = e; }
+  if(!last || last.name!=='NotAllowedError') tries.push({facingMode:'environment'}, {facingMode:'user'});
+  for(const t of tries){
+    try{
+      await inst.start(t, cf, txt=>{ stopCam(); openForm(txt); }, ()=>{});
+      scanner = inst; $('#camOn').hidden = true; $('#camOff').hidden = false; return camMsg('✔ Kamera aktif. Arahkan ke QR code.');
+    }catch(e){ last = e; if(e&&e.name==='NotAllowedError') break; }
+  }
+  camMsg(camErr(last), true);
+}
+function stopCam(){
+  if(!scanner) return; const s = scanner; scanner = null;
+  s.stop().then(()=>s.clear()).catch(()=>{}); $('#camOn').hidden = false; $('#camOff').hidden = true; $('#camInfo').textContent = '';
+}
+$('#camOn').onclick = startCam; $('#camOff').onclick = stopCam;
+$('#camFile').onchange = e=>{
+  const f = e.target.files[0]; if(!f) return;
+  const s = new Html5Qrcode('reader');
+  s.scanFile(f, false).then(t=>{ openForm(t); s.clear(); }).catch(()=>toast('QR tidak terbaca pada foto')).finally(()=>e.target.value='');
+};
+
+/* ---------- Laporan, pengaturan, lain-lain ---------- */
+$('#btnXls').onclick = ()=>{
+  const data = [['Kode','Nama','Lokasi','Status','Kondisi','Waktu','Petugas','Catatan'], ...S.rows.map(r=>[r.kode,r.nama,r.lokasi,CAT[cat(r)][0],r.kondisi,r.waktu,r.petugas,r.catatan])];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'Opname');
+  XLSX.writeFile(wb, `laporan_opname_${cfg.periode}.xlsx`);
+};
+$('#btnLapPrint').onclick = ()=>window.print();
+$('#btnSet').onclick = ()=>{
+  cfg.periode = $('#sPeriode').value.trim() || cfg.periode; cfg.petugas = $('#sUser').value.trim(); cfg.co = $('#sCo').value.trim();
+  localStorage.setItem('assetpro', JSON.stringify(cfg)); applyCfg(); toast('Pengaturan tersimpan'); refresh();
+};
+function applyCfg(){
+  $('#sPeriode').value = cfg.periode; $('#sUser').value = cfg.petugas; $('#sCo').value = cfg.co;
+  $('#uname').textContent = cfg.petugas || 'Admin'; $('#avatar').textContent = (cfg.petugas || 'A')[0].toUpperCase();
+}
+$('#qaHelp').onclick = ()=>toast('Alur: Upload Excel → Cetak Barcode → Scan/Opname → Laporan');
+$('#qaAdm').onclick = ()=>toast('Hubungi administrator sistem Anda.');
+$('#bell').onclick = ()=>{ $('#hStatus').value = ''; go('hasil'); };
+$('#today').textContent = now.toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'});
+applyCfg(); refresh();
