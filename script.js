@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const now = new Date(), nf = n => Number(n).toLocaleString('id-ID');
-const cfg = Object.assign({periode: now.toISOString().slice(0,7), petugas: '', co: ''}, JSON.parse(localStorage.getItem('assetpro') || '{}'));
+const cfg = Object.assign({periode: now.toISOString().slice(0,7), petugas: '', co: '', wajibFoto: '1'}, JSON.parse(localStorage.getItem('assetpro') || '{}'));
 let S = {total:0, sudah:0, belum:0, rows:[]}, xlsRows = [], scanner = null, curAsset = null;
 
 const CAT = { ok:['Sesuai','#16a34a'], nf:['Belum Ditemukan','#f59e0b'], rl:['Pindah Lokasi','#3b82f6'], dm:['Rusak / Hilang','#ef4444'] };
@@ -21,13 +21,13 @@ let tt; function toast(m){ const t=$('#toast'); t.textContent=m; t.style.display
 const guard = fn => async (...a) => { try { await fn(...a); } catch(e){ toast('⚠ ' + (e.message||e)); } };
 
 /* ---------- Navigasi ---------- */
-const TITLES = {dashboard:['Dashboard','Ringkasan kondisi aset perusahaan Anda'], upload:['Upload Master Excel','Import data aset dari file Excel'], barcode:['Barcode Generator','Buat dan cetak QR code aset'], opname:['Stock Opname','Pemeriksaan aset secara langsung'], scan:['Scan Kamera','Scan QR dengan kamera perangkat'], hasil:['Hasil Pemeriksaan','Status pemeriksaan setiap aset'], laporan:['Laporan','Ringkasan dan ekspor data'], riwayat:['Riwayat Aktivitas','Log pemeriksaan terbaru'], setelan:['Pengaturan','Periode, petugas, dan label']};
+const TITLES = {dashboard:['Dashboard','Ringkasan kondisi aset perusahaan Anda'], upload:['Upload Master Excel','Import data aset dari file Excel'], barcode:['Barcode Generator','Buat dan cetak QR code aset'], opname:['Stock Opname','Scan QR, foto dokumentasi, dan pemeriksaan aset'], hasil:['Hasil Pemeriksaan','Status pemeriksaan setiap aset'], laporan:['Laporan','Ringkasan dan ekspor data'], riwayat:['Riwayat Aktivitas','Log pemeriksaan terbaru'], setelan:['Pengaturan','Periode, petugas, dan label']};
 function go(p){
   $$('.pg').forEach(x=>x.classList.toggle('on', x.id==='p-'+p));
   $$('#menu a').forEach(x=>x.classList.toggle('on', x.dataset.p===p));
   $('#pTitle').textContent = TITLES[p][0]; $('#pSub').textContent = TITLES[p][1];
   $('#side').classList.remove('open'); $('#scrim').classList.remove('show');
-  if(p!=='scan') stopCam();
+  if(p!=='opname') stopCam();
   if(p==='opname') setTimeout(()=>$('#mCode').focus(), 100);
   window.scrollTo(0,0);
 }
@@ -75,10 +75,13 @@ const actRows = n => [...S.rows].filter(r=>r.waktu).sort((a,b)=>b.waktu.localeCo
   .map(r=>`<tr><td>${esc(r.waktu)}</td><td>Scan Aset Berhasil</td><td>${esc(r.petugas||'-')}</td><td>${esc(r.nama)} &nbsp;${badge(r)}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada aktivitas</td></tr>';
 function renderActs(){ $('#tbAct').innerHTML = actRows(5); $('#tbHist').innerHTML = actRows(300); }
 
+const fotoCell = r => [['Kode Aset', r.fotoKode], ['Fisik Aset', r.fotoFisik]].filter(x=>x[1])
+  .map(x=>`<a href="${esc(x[1])}" target="_blank" rel="noopener"><img class="tn" src="${esc(x[1])}" title="${x[0]}" loading="lazy" alt=""></a>`).join('') || '-';
+const peta = r => (r.lat !== null && r.lat !== undefined && r.lat !== '') ? `<a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">Lihat peta</a>` : '-';
 function renderHasil(){
   const q = $('#hQ').value.toLowerCase(), st = $('#hStatus').value;
   const list = S.rows.filter(r=>(!st||cat(r)===st) && (r.kode+r.nama+r.lokasi).toLowerCase().includes(q)).slice(0,500);
-  $('#tbHasil').innerHTML = list.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td><td>${badge(r)}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.waktu||'-')}</td><td>${esc(r.petugas||'-')}</td></tr>`).join('') || '<tr><td colspan="7" class="mut">Tidak ada data</td></tr>';
+  $('#tbHasil').innerHTML = list.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td><td>${badge(r)}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.waktu||'-')}</td><td>${esc(r.petugas||'-')}</td><td>${fotoCell(r)}</td><td>${peta(r)}</td></tr>`).join('') || '<tr><td colspan="9" class="mut">Tidak ada data</td></tr>';
 }
 $('#hQ').oninput = renderHasil; $('#hStatus').onchange = renderHasil;
 
@@ -141,25 +144,85 @@ $('#bcGen').onclick = ()=>{
 };
 $('#bcPrint').onclick = ()=>{ if(!$('#printArea').children.length) $('#bcGen').click(); setTimeout(()=>window.print(), 400); };
 
-/* ---------- Opname (form bersama) ---------- */
+/* ---------- Stock Opname + dokumentasi foto (GPS & waktu) ---------- */
+let photos = {kode:null, fisik:null}, geo = null, geoWatch = null, vStream = null, vWhich = null;
+const JENIS = {kode:'Kode Aset', fisik:'Fisik Aset'};
+const gMsg = (m, err)=>{ const e=$('#gps'); e.textContent=m; e.style.color = err ? '#b91c1c' : '#16a34a'; };
+
+function startGeo(){
+  stopGeo(); geo = null; gMsg('Mencari lokasi GPS...');
+  if(!navigator.geolocation) return gMsg('⚠ GPS tidak didukung perangkat ini', true);
+  geoWatch = navigator.geolocation.watchPosition(
+    p=>{ geo = {lat:p.coords.latitude, lng:p.coords.longitude, acc:Math.round(p.coords.accuracy)}; gMsg(`✔ GPS: ${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)} (±${geo.acc} m)`); },
+    e=>gMsg('⚠ Lokasi tidak tersedia: ' + (e.code===1 ? 'izin lokasi ditolak. Izinkan Lokasi di browser.' : e.message), true),
+    {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
+}
+function stopGeo(){ if(geoWatch!==null){ navigator.geolocation.clearWatch(geoWatch); geoWatch = null; } }
+
+function resetSlots(){ ['kode','fisik'].forEach(j=>{ $('#th-'+j).innerHTML=''; $('#sl-'+j).classList.remove('done'); }); }
+function setPhoto(w, d){ photos[w] = d; $('#th-'+w).innerHTML = `<img src="${d}" alt="">`; $('#sl-'+w).classList.add('done'); }
+
 function openForm(code){
   code = String(code||'').trim().toLowerCase(); if(!code) return;
   const a = S.rows.find(r=>r.kode.toLowerCase()===code);
   if(!a) return toast('Aset tidak ditemukan: ' + code);
-  curAsset = a; if(navigator.vibrate) navigator.vibrate(100);
+  stopCam(); stopVid(); curAsset = a; photos = {kode:null, fisik:null}; resetSlots();
+  if(navigator.vibrate) navigator.vibrate(100);
   $('#oKode').value = a.kode; $('#oNama').value = a.nama; $('#oLokS').value = a.lokasi; $('#oLokA').value = a.lokasi;
   $('#oKon').value = /^(Rusak|Hilang)/.test(a.kondisi||'') ? a.kondisi : 'Baik'; $('#oCat').value = '';
-  $('#dlg').showModal();
+  $('#dlg').showModal(); startGeo();
 }
+$('#dlg').addEventListener('close', ()=>{ stopGeo(); stopVid(); });
 $('#btnFind').onclick = ()=>{ openForm($('#mCode').value); $('#mCode').value=''; };
 $('#mCode').onkeydown = e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#btnFind').click(); } };
 $('#oCancel').onclick = ()=>$('#dlg').close();
-$('#oSave').onclick = guard(async ()=>{
-  const b = $('#oSave'); b.disabled = true;
+
+// kamera untuk foto dokumentasi
+async function openVid(which){
+  vWhich = which; stopVid();
   try{
-    const r = await api('saveOpname', {kode:curAsset.kode, periode:cfg.periode, petugas:cfg.petugas, lokasiAktual:$('#oLokA').value, kondisi:$('#oKon').value, catatan:$('#oCat').value});
+    vStream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}}, audio:false});
+    const v = $('#vid'); v.srcObject = vStream; await v.play(); $('#vbox').hidden = false;
+  }catch(e){ $('#vFile').click(); }   // cadangan: kamera bawaan perangkat
+}
+function stopVid(){ if(vStream){ vStream.getTracks().forEach(t=>t.stop()); vStream = null; } $('#vbox').hidden = true; }
+
+// tempel info aset + GPS + waktu pengambilan ke foto
+function stamp(src, w, h){
+  const sc = Math.min(1, 1024/Math.max(w,h)), cw = Math.round(w*sc), ch = Math.round(h*sc);
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const x = c.getContext('2d'); x.drawImage(src, 0, 0, cw, ch);
+  const waktu = new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false}) + ' WIB';
+  const lines = [`[${JENIS[vWhich]}] ${curAsset.kode} - ${curAsset.nama}`,
+    geo ? `Lokasi: ${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)} (±${geo.acc} m)` : 'Lokasi: tidak tersedia',
+    'Waktu: ' + waktu];
+  const fs = Math.max(12, Math.round(cw/42)), lh = Math.round(fs*1.4), bh = lines.length*lh + fs;
+  x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, ch-bh, cw, bh);
+  x.fillStyle = '#fff'; x.font = `600 ${fs}px Arial, sans-serif`; x.textBaseline = 'top';
+  lines.forEach((t,i)=>x.fillText(t, fs*.6, ch-bh + fs*.5 + i*lh, cw-fs));
+  return c.toDataURL('image/jpeg', .65);
+}
+$$('[data-shot]').forEach(b=>b.onclick = ()=>openVid(b.dataset.shot));
+$('#vSnap').onclick = ()=>{ const v=$('#vid'); if(!v.videoWidth) return; setPhoto(vWhich, stamp(v, v.videoWidth, v.videoHeight)); stopVid(); };
+$('#vCancel').onclick = stopVid;
+$('#vFile').onchange = e=>{
+  const f = e.target.files[0]; if(!f) return;
+  const im = new Image();
+  im.onload = ()=>{ setPhoto(vWhich, stamp(im, im.naturalWidth, im.naturalHeight)); URL.revokeObjectURL(im.src); };
+  im.src = URL.createObjectURL(f); e.target.value = '';
+};
+
+$('#oSave').onclick = guard(async ()=>{
+  if(cfg.wajibFoto==='1' && (!photos.kode || !photos.fisik)) return toast('Foto dokumentasi Kode Aset dan Fisik Aset wajib diambil');
+  const b = $('#oSave'); b.disabled = true; b.textContent = 'Mengunggah...';
+  try{
+    const up = j => photos[j] ? api('uploadFoto', {kode:curAsset.kode, jenis:j, data:photos[j]}) : Promise.resolve('');
+    const [fk, ff] = await Promise.all([up('kode'), up('fisik')]);
+    const r = await api('saveOpname', {kode:curAsset.kode, periode:cfg.periode, petugas:cfg.petugas, lokasiAktual:$('#oLokA').value,
+      kondisi:$('#oKon').value, catatan:$('#oCat').value, fotoKode:fk, fotoFisik:ff,
+      lat: geo ? geo.lat : null, lng: geo ? geo.lng : null, akurasi: geo ? geo.acc : null});
     $('#dlg').close(); toast(`✔ ${r.nama} → ${r.status}`); refresh();
-  } finally { b.disabled = false; }
+  } finally { b.disabled = false; b.textContent = 'Simpan Opname'; }
 });
 
 /* ---------- Kamera ---------- */
@@ -204,17 +267,17 @@ $('#camFile').onchange = e=>{
 
 /* ---------- Laporan, pengaturan, lain-lain ---------- */
 $('#btnXls').onclick = ()=>{
-  const data = [['Kode','Nama','Lokasi','Status','Kondisi','Waktu','Petugas','Catatan'], ...S.rows.map(r=>[r.kode,r.nama,r.lokasi,CAT[cat(r)][0],r.kondisi,r.waktu,r.petugas,r.catatan])];
+  const data = [['Kode','Nama','Lokasi','Status','Kondisi','Waktu','Petugas','Catatan','Foto Kode Aset','Foto Fisik Aset','Latitude','Longitude'], ...S.rows.map(r=>[r.kode,r.nama,r.lokasi,CAT[cat(r)][0],r.kondisi,r.waktu,r.petugas,r.catatan,r.fotoKode||'',r.fotoFisik||'',r.lat??'',r.lng??''])];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'Opname');
   XLSX.writeFile(wb, `laporan_opname_${cfg.periode}.xlsx`);
 };
 $('#btnLapPrint').onclick = ()=>window.print();
 $('#btnSet').onclick = ()=>{
-  cfg.periode = $('#sPeriode').value.trim() || cfg.periode; cfg.petugas = $('#sUser').value.trim(); cfg.co = $('#sCo').value.trim();
+  cfg.periode = $('#sPeriode').value.trim() || cfg.periode; cfg.petugas = $('#sUser').value.trim(); cfg.co = $('#sCo').value.trim(); cfg.wajibFoto = $('#sFoto').value;
   localStorage.setItem('assetpro', JSON.stringify(cfg)); applyCfg(); toast('Pengaturan tersimpan'); refresh();
 };
 function applyCfg(){
-  $('#sPeriode').value = cfg.periode; $('#sUser').value = cfg.petugas; $('#sCo').value = cfg.co;
+  $('#sPeriode').value = cfg.periode; $('#sUser').value = cfg.petugas; $('#sCo').value = cfg.co; $('#sFoto').value = cfg.wajibFoto;
   $('#uname').textContent = cfg.petugas || 'Admin'; $('#avatar').textContent = (cfg.petugas || 'A')[0].toUpperCase();
 }
 $('#qaHelp').onclick = ()=>toast('Alur: Upload Excel → Cetak Barcode → Scan/Opname → Laporan');
