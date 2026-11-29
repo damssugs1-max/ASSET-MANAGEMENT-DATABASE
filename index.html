@@ -40,7 +40,6 @@
     <a data-p="upload"><svg class="i"><use href="#i-upload"/></svg>Upload Master Excel</a>
     <a data-p="barcode"><svg class="i"><use href="#i-barcode"/></svg>Barcode Generator</a>
     <a data-p="opname"><svg class="i"><use href="#i-scan"/></svg>Stock Opname</a>
-    <a data-p="scan"><svg class="i"><use href="#i-camera"/></svg>Scan Kamera</a>
     <a data-p="hasil"><svg class="i"><use href="#i-list"/></svg>Hasil Pemeriksaan</a>
     <a data-p="laporan"><svg class="i"><use href="#i-report"/></svg>Laporan</a>
     <a data-p="riwayat"><svg class="i"><use href="#i-history"/></svg>Riwayat Aktivitas</a>
@@ -83,8 +82,8 @@
   <div class="acts">
     <a class="act a1" data-go="upload"><svg class="i"><use href="#i-upload"/></svg><b>Upload Master Excel</b><span>Import data aset dari file Excel secara cepat</span></a>
     <a class="act a2" data-go="barcode"><svg class="i"><use href="#i-barcode"/></svg><b>Barcode Generator</b><span>Buat dan cetak barcode untuk aset Anda</span></a>
-    <a class="act a3" data-go="scan"><svg class="i"><use href="#i-camera"/></svg><b>Scan Kamera</b><span>Scan barcode dengan kamera HP Anda</span></a>
-    <a class="act a4" data-go="opname"><svg class="i"><use href="#i-list"/></svg><b>Stock Opname</b><span>Lakukan pemeriksaan aset secara langsung</span></a>
+    <a class="act a3" data-go="opname"><svg class="i"><use href="#i-camera"/></svg><b>Stock Opname</b><span>Scan QR, foto dokumentasi, dan GPS</span></a>
+    <a class="act a4" data-go="hasil"><svg class="i"><use href="#i-list"/></svg><b>Hasil Pemeriksaan</b><span>Lihat status, foto, dan lokasi aset</span></a>
   </div>
   <div class="two b">
     <div class="card"><h3><svg class="i"><use href="#i-clock"/></svg>Aktivitas Terbaru <a class="lnk" data-go="riwayat">Lihat Semua →</a></h3>
@@ -119,19 +118,14 @@
   <div class="card"><div id="printArea"></div></div>
 </section>
 
-<!-- OPNAME -->
+<!-- STOCK OPNAME (scan kamera + manual + dokumentasi foto) -->
 <section class="pg" id="p-opname">
-  <div class="card"><h3>Stock Opname</h3>
-    <p class="mut">Ketik kode aset atau gunakan scanner barcode USB lalu tekan Enter.</p>
-    <div class="row"><div style="flex:1;min-width:220px"><label>Kode Aset</label><input id="mCode" placeholder="AST-00001" autofocus></div><button class="btn" id="btnFind">Cari Aset</button></div></div>
-</section>
-
-<!-- SCAN -->
-<section class="pg" id="p-scan">
-  <div class="card"><h3>Scan Kamera</h3>
+  <div class="card"><h3>Stock Opname &amp; Scan Kamera</h3>
+    <p class="mut">Scan QR aset dengan kamera, atau ketik kode / pakai scanner USB. Setelah aset ditemukan, ambil foto dokumentasi lalu simpan.</p>
     <div class="row" style="margin-top:0"><button class="btn" id="camOn">Mulai Kamera</button><button class="btn sec" id="camOff" hidden>Stop Kamera</button>
       <label class="btn sec" style="margin:0">Scan dari Foto<input type="file" id="camFile" accept="image/*" capture="environment" hidden></label></div>
-    <p id="camInfo" class="mut"></p><div id="reader"></div></div>
+    <p id="camInfo" class="mut"></p><div id="reader"></div>
+    <div class="row"><div style="flex:1;min-width:220px"><label>Atau ketik kode aset</label><input id="mCode" placeholder="AST-00001"></div><button class="btn" id="btnFind">Cari Aset</button></div></div>
 </section>
 
 <!-- HASIL -->
@@ -139,7 +133,7 @@
   <div class="card"><h3>Hasil Pemeriksaan</h3>
     <div class="row" style="margin-top:0"><div><label>Status</label><select id="hStatus"><option value="">Semua</option><option value="ok">Sesuai</option><option value="nf">Belum Ditemukan</option><option value="rl">Pindah Lokasi</option><option value="dm">Rusak / Hilang</option></select></div>
     <div style="flex:1;min-width:200px"><label>Cari</label><input id="hQ" placeholder="Kode / nama / lokasi"></div></div>
-    <div class="tw"><table><thead><tr><th>Kode</th><th>Nama</th><th>Lokasi</th><th>Status</th><th>Kondisi</th><th>Waktu</th><th>Petugas</th></tr></thead><tbody id="tbHasil"></tbody></table></div></div>
+    <div class="tw"><table><thead><tr><th>Kode</th><th>Nama</th><th>Lokasi</th><th>Status</th><th>Kondisi</th><th>Waktu</th><th>Petugas</th><th>Foto</th><th>Lokasi</th></tr></thead><tbody id="tbHasil"></tbody></table></div></div>
 </section>
 
 <!-- LAPORAN -->
@@ -156,7 +150,7 @@
 <!-- PENGATURAN -->
 <section class="pg" id="p-setelan">
   <div class="card"><h3>Pengaturan</h3>
-    <div class="grid"><div><label>Periode Opname (contoh 2026-11)</label><input id="sPeriode"></div><div><label>Nama Petugas</label><input id="sUser"></div><div><label>Nama Perusahaan (judul label)</label><input id="sCo"></div></div>
+    <div class="grid"><div><label>Periode Opname (contoh 2026-11)</label><input id="sPeriode"></div><div><label>Nama Petugas</label><input id="sUser"></div><div><label>Nama Perusahaan (judul label)</label><input id="sCo"></div><div><label>Foto dokumentasi</label><select id="sFoto"><option value="1">Wajib (2 foto)</option><option value="0">Opsional</option></select></div></div>
     <div class="row"><button class="btn" id="btnSet">Simpan Pengaturan</button></div></div>
 </section>
 </main>
@@ -164,11 +158,18 @@
 </div>
 
 <dialog id="dlg"><form method="dialog" onsubmit="return false">
-  <h3>Konfirmasi Aset</h3>
+  <h3>Konfirmasi Aset &amp; Dokumentasi</h3>
   <div class="grid"><div><label>Kode</label><input id="oKode" readonly></div><div><label>Nama Aset</label><input id="oNama" readonly></div>
   <div><label>Lokasi Sistem</label><input id="oLokS" readonly></div><div><label>Lokasi Aktual</label><input id="oLokA"></div>
   <div><label>Kondisi</label><select id="oKon"><option>Baik</option><option>Rusak Ringan</option><option>Rusak Berat</option><option>Hilang</option></select></div>
   <div><label>Catatan</label><input id="oCat"></div></div>
+  <div class="photos">
+    <div class="slot" id="sl-kode"><b>1. Dokumentasi Kode Aset</b><div class="pv" id="th-kode"></div><button type="button" class="btn sec" data-shot="kode">📷 Ambil Foto</button></div>
+    <div class="slot" id="sl-fisik"><b>2. Dokumentasi Fisik Aset</b><div class="pv" id="th-fisik"></div><button type="button" class="btn sec" data-shot="fisik">📷 Ambil Foto</button></div>
+  </div>
+  <p id="gps" class="mut"></p>
+  <div id="vbox" hidden><video id="vid" playsinline muted></video><div class="row"><button type="button" class="btn" id="vSnap">📸 Ambil Foto</button><button type="button" class="btn sec" id="vCancel">Batal</button></div></div>
+  <input type="file" id="vFile" accept="image/*" capture="environment" hidden>
   <div class="row"><button class="btn" id="oSave">Simpan Opname</button><button class="btn sec" id="oCancel">Batal</button></div>
 </form></dialog>
 <div class="toast" id="toast"></div>
