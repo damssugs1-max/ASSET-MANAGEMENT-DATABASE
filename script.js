@@ -21,7 +21,7 @@ let tt; function toast(m){ const t=$('#toast'); t.textContent=m; t.style.display
 const guard = fn => async (...a) => { try { await fn(...a); } catch(e){ toast('⚠ ' + (e.message||e)); } };
 
 /* ---------- Navigasi ---------- */
-const TITLES = {dashboard:['Dashboard','Ringkasan kondisi aset perusahaan Anda'], upload:['Upload Master Excel','Import data aset dari file Excel'], barcode:['Barcode Generator','Buat dan cetak QR code aset'], opname:['Stock Opname','Scan QR, foto dokumentasi, dan pemeriksaan aset'], hasil:['Hasil Pemeriksaan','Status pemeriksaan setiap aset'], laporan:['Laporan','Ringkasan dan ekspor data'], riwayat:['Riwayat Aktivitas','Log pemeriksaan terbaru'], setelan:['Pengaturan','Periode, petugas, dan label']};
+const TITLES = {dashboard:['Dashboard','Ringkasan kondisi aset perusahaan Anda'], upload:['Upload Master Excel','Import data aset dari file Excel'], barcode:['Barcode Generator','Buat dan cetak QR code aset'], listaset:['List Asset','Seluruh aset beserta status pemeriksaan'], opname:['Stock Opname','Scan QR, foto dokumentasi, dan pemeriksaan aset'], hasil:['Hasil Pemeriksaan','Status pemeriksaan setiap aset'], laporan:['Laporan','Ringkasan dan ekspor data'], riwayat:['Riwayat Aktivitas','Log pemeriksaan terbaru'], setelan:['Pengaturan','Periode, petugas, dan label']};
 function go(p){
   $$('.pg').forEach(x=>x.classList.toggle('on', x.id==='p-'+p));
   $$('#menu a').forEach(x=>x.classList.toggle('on', x.dataset.p===p));
@@ -56,7 +56,7 @@ function render(){
   $('#bellN').textContent = cnt.rl + cnt.dm;
   // laporan
   $('#lapStats').innerHTML = `<div><b>${nf(S.total)}</b>Total Aset</div>` + Object.keys(CAT).map(k=>`<div><b style="color:${CAT[k][1]}">${nf(cnt[k])}</b>${CAT[k][0]}</div>`).join('');
-  lineChart(); renderActs(); renderHasil(); renderPick(); renderOp();
+  lineChart(); renderActs(); renderHasil(); renderPick(); renderOp(); renderList();
 }
 
 function lineChart(){
@@ -117,32 +117,100 @@ $('#btnAdd').onclick = guard(async ()=>{
   toast('Tersimpan: ' + k); ['#mKode','#mNama','#mKat','#mLok'].forEach(i=>$(i).value=''); refresh();
 });
 
-/* ---------- Barcode ---------- */
-function renderPick(){
-  const q = $('#bcQ').value.toLowerCase();
-  $('#tbPick').innerHTML = S.rows.filter(r=>(r.kode+r.nama+r.lokasi).toLowerCase().includes(q)).slice(0,300)
-    .map(r=>`<tr><td style="width:34px"><input type="checkbox" class="chk" value="${esc(r.kode)}"></td><td>${esc(r.kode)}</td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td></tr>`).join('');
+/* ---------- Barcode Generator (filter nama / kategori / lokasi) ---------- */
+const bcSel = new Set();
+function fillSel(id, key, label){
+  const el = $(id), cur = el.value, m = {};
+  S.rows.forEach(r=>{ const v = (r[key]||'').trim(); if(v) m[v] = (m[v]||0) + 1; });
+  el.innerHTML = `<option value="">${label}</option>` + Object.keys(m).sort((x,y)=>x.localeCompare(y,'id')).map(v=>`<option value="${esc(v)}">${esc(v)} (${m[v]})</option>`).join('');
+  el.value = cur;
 }
-$('#bcQ').oninput = renderPick;
-$('#bcAll').onclick = ()=>{ const c=$$('.chk'), all=c.every(x=>x.checked); c.forEach(x=>x.checked=!all); };
+const bcList = ()=>{
+  const q = $('#bcQ').value.toLowerCase().trim(), k = $('#bcKat').value, l = $('#bcLok').value;
+  return S.rows.filter(r=>(!k || r.kategori===k) && (!l || r.lokasi===l) && (!q || (r.kode+' '+r.nama).toLowerCase().includes(q)));
+};
+function renderPick(){
+  fillSel('#bcKat', 'kategori', 'Semua kategori'); fillSel('#bcLok', 'lokasi', 'Semua lokasi');
+  $('#dlNama').innerHTML = [...new Set(S.rows.map(r=>r.nama))].slice(0,300).map(v=>`<option value="${esc(v)}">`).join('');
+  $('#bcTot').textContent = nf(S.total); renderPickBody();
+}
+function renderPickBody(){
+  const list = bcList();
+  $('#tbPick').innerHTML = list.slice(0,200).map(r=>`<tr><td style="width:34px"><input type="checkbox" class="chk" value="${esc(r.kode)}"${bcSel.has(r.kode)?' checked':''}></td><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.kategori||'-')}</td><td>${esc(r.lokasi||'-')}</td></tr>`).join('') || '<tr><td colspan="5" class="mut">Tidak ada aset yang cocok</td></tr>';
+  $('#bcInfo').textContent = `${nf(list.length)} aset cocok filter • ${nf(bcSel.size)} dicentang` + (list.length>200 ? ' • daftar menampilkan 200 pertama' : '');
+}
+['#bcQ'].forEach(i=>$(i).oninput = renderPickBody); ['#bcKat','#bcLok'].forEach(i=>$(i).onchange = renderPickBody);
+$('#tbPick').onchange = e=>{ const c = e.target.closest('.chk'); if(!c) return; c.checked ? bcSel.add(c.value) : bcSel.delete(c.value); renderPickBody(); };
+$('#bcSelAll').onclick = ()=>{ bcList().forEach(r=>bcSel.add(r.kode)); renderPickBody(); };
+$('#bcClear').onclick = ()=>{ bcSel.clear(); renderPickBody(); };
+$('#bcReset').onclick = ()=>{ $('#bcQ').value = ''; $('#bcKat').value = ''; $('#bcLok').value = ''; renderPickBody(); };
 $('#bcGen').onclick = ()=>{
-  const sel = new Set($$('.chk:checked').map(c=>c.value)), q = $('#bcQ').value.toLowerCase();
-  const list = (sel.size ? S.rows.filter(r=>sel.has(r.kode)) : S.rows.filter(r=>(r.kode+r.nama+r.lokasi).toLowerCase().includes(q))).slice(0,500);
-  if(!list.length) return toast('Tidak ada aset');
+  let items = bcSel.size ? S.rows.filter(r=>bcSel.has(r.kode)) : bcList();
+  if(!items.length) return toast('Tidak ada aset untuk dibuat label');
+  const MAX = 500, cut = items.length > MAX; items = items.slice(0, MAX);
   const size = +$('#bcSize').value, area = $('#printArea');
   area.style.setProperty('--w', (size+30)+'px'); area.innerHTML = '';
-  list.forEach(a=>{
+  items.forEach(a=>{
     const d = document.createElement('div'); d.className = 'label';
-    d.innerHTML = '<div class="co"></div><div class="qr"></div><div class="nm"></div><div class="cd"></div>';
+    d.innerHTML = '<div class="co"></div><div class="qr"></div><div class="nm"></div><div class="cd"></div><div class="mt"></div>';
     d.querySelector('.co').textContent = $('#bcTitle').value.trim() || cfg.co;
     d.querySelector('.nm').textContent = a.nama;   // nama aset di bawah QR
     d.querySelector('.cd').textContent = a.kode;   // kode aset di bawah nama
+    d.querySelector('.mt').textContent = [$('#bcShowKat').checked && a.kategori, $('#bcShowLok').checked && a.lokasi].filter(Boolean).join(' • ');
     area.appendChild(d);
     new QRCode(d.querySelector('.qr'), {text:a.kode, width:size, height:size, correctLevel:QRCode.CorrectLevel.M});
   });
-  toast(list.length + ' label dibuat');
+  $('#bcCnt').textContent = `(${items.length} label${cut ? ', dibatasi maks. ' + MAX : ''})`;
+  toast(items.length + ' label dibuat');
 };
 $('#bcPrint').onclick = ()=>{ if(!$('#printArea').children.length) $('#bcGen').click(); setTimeout(()=>window.print(), 400); };
+
+/* ---------- List Asset (semua aset + status, filter per header) ---------- */
+const LA = {sort:'kode', dir:1, page:1, size:50};
+const LCOLS = {kode:r=>r.kode, nama:r=>r.nama, kategori:r=>r.kategori||'', kondisi:r=>r.kondisi||'', lokasi:r=>r.lokasi||'', aktual:r=>r.lokasiAktual||'', status:r=>CAT[cat(r)][0], pic:r=>r.petugas||'', waktu:r=>r.waktu||''};
+const LSEL = ['kategori','kondisi','lokasi','aktual','status','pic'];
+function fillLaFilters(){
+  LSEL.forEach(k=>{
+    const el = $('#lf-'+k), cur = el.value;
+    const vals = [...new Set(S.rows.map(LCOLS[k]).filter(Boolean))].sort((x,y)=>x.localeCompare(y,'id',{numeric:true}));
+    el.innerHTML = '<option value="">Semua</option>' + vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
+    el.value = cur;
+  });
+}
+function laFiltered(){
+  const q = $('#laQ').value.toLowerCase().trim(), kd = $('#lf-kode').value.toLowerCase().trim(), nm = $('#lf-nama').value.toLowerCase().trim();
+  const list = S.rows.filter(r=>{
+    if(kd && !r.kode.toLowerCase().includes(kd)) return false;
+    if(nm && !r.nama.toLowerCase().includes(nm)) return false;
+    for(const k of LSEL){ const v = $('#lf-'+k).value; if(v && LCOLS[k](r) !== v) return false; }
+    return !q || Object.values(LCOLS).map(g=>g(r)).join(' ').toLowerCase().includes(q);
+  });
+  const g = LCOLS[LA.sort];
+  return list.sort((x,y)=>LA.dir * String(g(x)).localeCompare(String(g(y)), 'id', {numeric:true}));
+}
+function renderList(){ fillLaFilters(); renderListBody(); }
+function renderListBody(){
+  const list = laFiltered(), pages = Math.max(1, Math.ceil(list.length / LA.size));
+  LA.page = Math.min(Math.max(1, LA.page), pages);
+  const rows = list.slice((LA.page-1)*LA.size, LA.page*LA.size);
+  $('#tbLA').innerHTML = rows.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.kategori||'-')}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.lokasi||'-')}</td><td>${esc(r.lokasiAktual||'-')}</td><td>${badge(r)}</td><td>${esc(r.petugas||'-')}</td><td>${esc(r.waktu||'-')}</td></tr>`).join('') || '<tr><td colspan="9" class="mut">Tidak ada aset yang cocok</td></tr>';
+  $('#laCount').textContent = `(${nf(list.length)} dari ${nf(S.total)} aset)`;
+  $('#laPg').textContent = `Halaman ${LA.page} dari ${pages}`;
+  $('#laPrev').disabled = LA.page <= 1; $('#laNext').disabled = LA.page >= pages;
+  $$('#laHead th').forEach(t=>{ t.textContent = t.dataset.t + (LA.sort === t.dataset.k ? (LA.dir > 0 ? ' ▲' : ' ▼') : ''); });
+}
+$('#laHead').onclick = e=>{ const t = e.target.closest('th'); if(!t) return; LA.dir = LA.sort === t.dataset.k ? -LA.dir : 1; LA.sort = t.dataset.k; LA.page = 1; renderListBody(); };
+['#laQ','#lf-kode','#lf-nama'].forEach(i=>$(i).oninput = ()=>{ LA.page = 1; renderListBody(); });
+LSEL.forEach(k=>$('#lf-'+k).onchange = ()=>{ LA.page = 1; renderListBody(); });
+$('#laSize').onchange = ()=>{ LA.size = +$('#laSize').value; LA.page = 1; renderListBody(); };
+$('#laPrev').onclick = ()=>{ LA.page--; renderListBody(); };
+$('#laNext').onclick = ()=>{ LA.page++; renderListBody(); };
+$('#laReset').onclick = ()=>{ ['#laQ','#lf-kode','#lf-nama'].concat(LSEL.map(k=>'#lf-'+k)).forEach(i=>$(i).value = ''); LA.page = 1; renderListBody(); };
+$('#laXls').onclick = ()=>{
+  const data = [['Kode Aset','Nama Aset','Kategori','Kondisi','Lokasi Sistem','Lokasi Aktual','Status','PIC','Waktu Opname'], ...laFiltered().map(r=>Object.values(LCOLS).map(g=>g(r)))];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'List Asset');
+  XLSX.writeFile(wb, 'list_asset.xlsx');
+};
 
 /* ---------- Stock Opname + dokumentasi foto (GPS & waktu) ---------- */
 let photos = {kode:null, fisik:null}, geo = null, geoWatch = null, vStream = null, vWhich = null;
