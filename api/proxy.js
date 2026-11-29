@@ -133,7 +133,7 @@ const fns = {
       periode, kode: a.kode, nama: a.nama, lokasi_sistem: a.lokasi, lokasi_aktual: lokAkt,
       kondisi, catatan: d.catatan || '', petugas: d.petugas || '', status,
       foto_kode: d.fotoKode || null, foto_fisik: d.fotoFisik || null,
-      lat: d.lat ?? null, lng: d.lng ?? null, akurasi: d.akurasi ?? null } });
+      alamat: d.alamat || null, lat: d.lat ?? null, lng: d.lng ?? null, akurasi: d.akurasi ?? null } });
     await sb('assets?kode=eq.' + enc(a.kode), { method: 'PATCH', headers: { Prefer: 'return=minimal' },
       body: { kondisi, last_opname: new Date().toISOString() } });
     return { status, nama: a.nama };
@@ -141,7 +141,7 @@ const fns = {
 
   async getRekap(periode) {
     const assets = await all('assets?select=kode,nama,lokasi&order=kode.asc');
-    const ops = await all('opname?select=kode,waktu,kondisi,petugas,catatan,status,foto_kode,foto_fisik,lat,lng&periode=eq.' + enc(periode) + '&order=waktu.asc,id.asc');
+    const ops = await all('opname?select=kode,waktu,kondisi,petugas,catatan,status,foto_kode,foto_fisik,alamat,lat,lng&periode=eq.' + enc(periode) + '&order=waktu.asc,id.asc');
     const latest = {};
     ops.forEach(o => { latest[o.kode] = o; });
     let sudah = 0;
@@ -150,7 +150,7 @@ const fns = {
       if (o) sudah++;
       return { kode: a.kode, nama: a.nama, lokasi: a.lokasi || '', status: o ? o.status : 'Belum Opname',
         kondisi: o ? o.kondisi : '', waktu: o ? fmt(o.waktu) : '', petugas: o ? o.petugas : '', catatan: o ? o.catatan : '',
-        fotoKode: o ? o.foto_kode : null, fotoFisik: o ? o.foto_fisik : null, lat: o ? o.lat : null, lng: o ? o.lng : null };
+        fotoKode: o ? o.foto_kode : null, fotoFisik: o ? o.foto_fisik : null, alamat: o ? o.alamat : null, lat: o ? o.lat : null, lng: o ? o.lng : null };
     });
     return { total: assets.length, sudah, belum: assets.length - sudah, rows };
   }
