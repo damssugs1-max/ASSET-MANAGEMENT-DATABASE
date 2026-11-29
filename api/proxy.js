@@ -1,5 +1,5 @@
 // Vercel Function: API aplikasi -> Supabase (REST). Kunci rahasia hanya ada di Environment Variables.
-const ALLOWED = ['getAssets','getAssetByCode','addAsset','addAssetsBulk','deleteAsset','saveOpname','getRekap','uploadFoto'];
+const ALLOWED = ['getAssets','getAssetByCode','addAsset','addAssetsBulk','deleteAsset','saveOpname','getRekap','uploadFoto','getOpsi','addOpsi','renameOpsi','deleteOpsi'];
 const enc = encodeURIComponent;
 const fmt = w => w ? new Date(w).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).slice(0, 16) : '';
 
@@ -53,6 +53,13 @@ async function nextN() {
   const r = await sb('assets?select=kode&kode=like.AST-*&order=kode.desc&limit=1');
   return r.length ? (parseInt(r[0].kode.replace('AST-', ''), 10) || 0) + 1 : 1;
 }
+const JENIS_OPSI = ['kategori', 'kondisi', 'lokasi', 'pic'];
+async function ensureOpsi(jenis, vals) {      // isi dropdown otomatis dari data aset (abaikan jika tabel belum ada)
+  try {
+    const u = [...new Set(vals.map(v => String(v || '').trim()).filter(Boolean))];
+    if (u.length) await sb('opsi?on_conflict=jenis,nilai', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: u.map(nilai => ({ jenis, nilai })) });
+  } catch (e) {}
+}
 const mk = n => 'AST-' + String(n).padStart(5, '0');
 
 const fns = {
@@ -79,6 +86,7 @@ const fns = {
       if (e.code === '23505') throw new Error('Kode aset sudah ada: ' + kode);
       throw e;
     }
+    await ensureOpsi('kategori', [a.kategori]); await ensureOpsi('lokasi', [a.lokasi]);
     return kode;
   },
 
@@ -102,6 +110,7 @@ const fns = {
         headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: rows.slice(i, i + 500) });
       added += res.length;
     }
+    await ensureOpsi('kategori', rows.map(r => r.kategori)); await ensureOpsi('lokasi', rows.map(r => r.lokasi));
     return added;
   },
 
@@ -114,6 +123,32 @@ const fns = {
     const path = safe + '/' + Date.now() + '-' + (d.jenis === 'fisik' ? 'fisik' : 'kode') + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
     await storageUpload(path, buf);
     return sbBase() + '/storage/v1/object/public/' + BUCKET + '/' + path;
+  },
+
+  async getOpsi() {
+    const r = await all('opsi?select=jenis,nilai&order=urut.asc,nilai.asc');
+    const o = { kategori: [], kondisi: [], lokasi: [], pic: [] };
+    r.forEach(x => { if (o[x.jenis]) o[x.jenis].push(x.nilai); });
+    return o;
+  },
+  async addOpsi(jenis, nilai) {
+    nilai = String(nilai || '').trim();
+    if (!JENIS_OPSI.includes(jenis) || !nilai) throw new Error('Data pilihan tidak valid');
+    try { await sb('opsi', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: { jenis, nilai } }); }
+    catch (e) { if (e.code === '23505') throw new Error('Pilihan sudah ada: ' + nilai); throw e; }
+    return true;
+  },
+  async renameOpsi(jenis, lama, baru) {
+    baru = String(baru || '').trim();
+    if (!JENIS_OPSI.includes(jenis) || !baru) throw new Error('Data pilihan tidak valid');
+    try { await sb('opsi?jenis=eq.' + enc(jenis) + '&nilai=eq.' + enc(lama), { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: { nilai: baru } }); }
+    catch (e) { if (e.code === '23505') throw new Error('Pilihan sudah ada: ' + baru); throw e; }
+    return true;
+  },
+  async deleteOpsi(jenis, nilai) {
+    if (!JENIS_OPSI.includes(jenis)) throw new Error('Jenis tidak valid');
+    await sb('opsi?jenis=eq.' + enc(jenis) + '&nilai=eq.' + enc(nilai), { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    return true;
   },
 
   async deleteAsset(kode) {
@@ -140,8 +175,8 @@ const fns = {
   },
 
   async getRekap(periode) {
-    const assets = await all('assets?select=kode,nama,lokasi&order=kode.asc');
-    const ops = await all('opname?select=kode,waktu,kondisi,petugas,catatan,status,foto_kode,foto_fisik,alamat,lat,lng&periode=eq.' + enc(periode) + '&order=waktu.asc,id.asc');
+    const assets = await all('assets?select=kode,nama,kategori,lokasi,kondisi&order=kode.asc');
+    const ops = await all('opname?select=kode,waktu,kondisi,petugas,catatan,status,foto_kode,foto_fisik,alamat,lat,lng,lokasi_aktual&periode=eq.' + enc(periode) + '&order=waktu.asc,id.asc');
     const latest = {};
     ops.forEach(o => { latest[o.kode] = o; });
     let sudah = 0;
@@ -149,7 +184,7 @@ const fns = {
       const o = latest[a.kode];
       if (o) sudah++;
       return { kode: a.kode, nama: a.nama, lokasi: a.lokasi || '', status: o ? o.status : 'Belum Opname',
-        kondisi: o ? o.kondisi : '', waktu: o ? fmt(o.waktu) : '', petugas: o ? o.petugas : '', catatan: o ? o.catatan : '',
+        kategori: a.kategori || '', lokasiAktual: o ? (o.lokasi_aktual || '') : '', kondisi: o ? o.kondisi : (a.kondisi || ''), waktu: o ? fmt(o.waktu) : '', petugas: o ? o.petugas : '', catatan: o ? o.catatan : '',
         fotoKode: o ? o.foto_kode : null, fotoFisik: o ? o.foto_fisik : null, alamat: o ? o.alamat : null, lat: o ? o.lat : null, lng: o ? o.lng : null };
     });
     return { total: assets.length, sudah, belum: assets.length - sudah, rows };
