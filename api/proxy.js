@@ -4,14 +4,14 @@ const enc = encodeURIComponent;
 const fmt = w => w ? new Date(w).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).slice(0, 16) : '';
 
 function hdr(extra) {
-  const k = process.env.SUPABASE_SERVICE_KEY || '';
+  const k = (process.env.SUPABASE_SERVICE_KEY || '').trim();
   const h = Object.assign({ apikey: k, 'Content-Type': 'application/json' }, extra);
   if (!k.startsWith('sb_')) h.Authorization = 'Bearer ' + k;   // key lama (JWT) butuh header ini
   return h;
 }
 
 async function sb(path, opt = {}) {
-  const base = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const base = (process.env.SUPABASE_URL || '').trim().replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
   const r = await fetch(base + '/rest/v1/' + path, {
     method: opt.method || 'GET', headers: hdr(opt.headers),
     body: opt.body ? JSON.stringify(opt.body) : undefined
