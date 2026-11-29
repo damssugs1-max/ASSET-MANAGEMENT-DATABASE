@@ -37,6 +37,7 @@
   <div class="logo"><div class="lg"><svg class="i"><use href="#i-box"/></svg></div><div><b>AssetPro</b><small>Asset Management System</small></div></div>
   <nav id="menu">
     <a data-p="dashboard" class="on"><svg class="i"><use href="#i-home"/></svg>Dashboard</a>
+    <a data-p="listaset"><svg class="i"><use href="#i-box"/></svg>List Asset</a>
     <a data-p="upload"><svg class="i"><use href="#i-upload"/></svg>Upload Master Excel</a>
     <a data-p="barcode"><svg class="i"><use href="#i-barcode"/></svg>Barcode Generator</a>
     <a data-p="opname"><svg class="i"><use href="#i-scan"/></svg>Stock Opname</a>
@@ -106,16 +107,40 @@
     <div class="row"><button class="btn" id="btnAdd">Simpan Aset</button></div></div>
 </section>
 
+<!-- LIST ASSET -->
+<section class="pg" id="p-listaset">
+  <div class="card"><h3>List Asset <em class="mut" id="laCount"></em></h3>
+    <div class="row" style="margin-top:0"><div style="flex:1;min-width:220px"><input id="laQ" placeholder="Cari di semua kolom..."></div>
+      <select id="laSize" style="width:auto"><option value="50">50 / halaman</option><option value="100">100 / halaman</option><option value="200">200 / halaman</option></select>
+      <button class="btn sec" id="laReset">Reset Filter</button><button class="btn" id="laXls">Export Excel</button></div>
+    <div class="tw"><table class="lt"><thead>
+      <tr id="laHead"><th data-k="kode" data-t="Kode Aset">Kode Aset</th><th data-k="nama" data-t="Item Name / Nama Aset">Item Name / Nama Aset</th><th data-k="kategori" data-t="Kategori Aset">Kategori Aset</th><th data-k="kondisi" data-t="Kondisi">Kondisi</th><th data-k="lokasi" data-t="Lokasi Sistem">Lokasi Sistem</th><th data-k="aktual" data-t="Lokasi Aktual">Lokasi Aktual</th><th data-k="status" data-t="Status">Status</th><th data-k="pic" data-t="PIC">PIC</th><th data-k="waktu" data-t="Waktu Opname">Waktu Opname</th></tr>
+      <tr class="fr"><th><input id="lf-kode" placeholder="Filter..."></th><th><input id="lf-nama" placeholder="Filter..."></th><th><select id="lf-kategori"></select></th><th><select id="lf-kondisi"></select></th><th><select id="lf-lokasi"></select></th><th><select id="lf-aktual"></select></th><th><select id="lf-status"></select></th><th><select id="lf-pic"></select></th><th></th></tr>
+    </thead><tbody id="tbLA"></tbody></table></div>
+    <div class="pager"><button class="btn sec sm" id="laPrev">‹ Sebelumnya</button><span id="laPg" class="mut"></span><button class="btn sec sm" id="laNext">Berikutnya ›</button></div></div>
+</section>
+
 <!-- BARCODE -->
 <section class="pg" id="p-barcode">
-  <div class="card noprint"><h3>Barcode Generator (QR Code)</h3>
-    <div class="grid"><div><label>Cari aset</label><input id="bcQ" placeholder="Kode / nama / lokasi"></div>
-    <div><label>Judul label (opsional)</label><input id="bcTitle" placeholder="Nama perusahaan"></div>
-    <div><label>Ukuran QR</label><select id="bcSize"><option value="100">Kecil</option><option value="140" selected>Sedang</option><option value="180">Besar</option></select></div></div>
-    <div class="row"><button class="btn" id="bcGen">Buat Label</button><button class="btn sec" id="bcAll">Centang / Lepas Semua</button><button class="btn sec" id="bcPrint">Cetak / Simpan PDF</button></div>
-    <p class="mut">Jika tidak ada yang dicentang, label dibuat untuk semua hasil pencarian (maks. 500 per sekali buat).</p>
-    <div class="tw pick"><table><tbody id="tbPick"></tbody></table></div></div>
-  <div class="card"><div id="printArea"></div></div>
+  <div class="hero noprint"><div><b>Barcode Generator</b><span>Filter aset berdasarkan nama, kategori, dan lokasi, lalu cetak label QR siap tempel.</span></div>
+    <div class="hstat"><b id="bcTot">0</b><span>total aset</span></div></div>
+  <div class="bcgrid noprint">
+    <div class="card"><h3>1. Pilih Aset</h3>
+      <div class="grid"><div><label>Nama Aset (jenis) / Kode</label><input id="bcQ" list="dlNama" placeholder="Ketik nama aset atau kode..."></div>
+        <div><label>Kategori Aset</label><select id="bcKat"></select></div>
+        <div><label>Lokasi Aset</label><select id="bcLok"></select></div></div>
+      <div class="row"><button class="btn sec sm" id="bcSelAll">Pilih semua hasil filter</button><button class="btn sec sm" id="bcClear">Kosongkan pilihan</button><button class="btn sec sm" id="bcReset">Reset filter</button></div>
+      <p class="bcinfo" id="bcInfo"></p>
+      <div class="tw pick"><table><thead><tr><th></th><th>Kode</th><th>Nama Aset</th><th>Kategori</th><th>Lokasi</th></tr></thead><tbody id="tbPick"></tbody></table></div></div>
+    <div class="card"><h3>2. Atur Label</h3>
+      <div><label>Judul label (opsional)</label><input id="bcTitle" placeholder="Nama perusahaan"></div>
+      <div style="margin-top:12px"><label>Ukuran QR</label><select id="bcSize"><option value="100">Kecil</option><option value="140" selected>Sedang</option><option value="180">Besar</option></select></div>
+      <label class="chk2"><input type="checkbox" id="bcShowKat" checked> Tampilkan kategori di label</label>
+      <label class="chk2"><input type="checkbox" id="bcShowLok" checked> Tampilkan lokasi di label</label>
+      <div class="row"><button class="btn" id="bcGen">Buat Label</button><button class="btn sec" id="bcPrint">🖨️ Cetak / PDF</button></div>
+      <p class="mut" style="margin-top:12px">Jika tidak ada aset yang dicentang, label dibuat untuk semua hasil filter (maks. 500 per sekali buat). Susunan label: QR, nama aset, lalu kode aset.</p></div>
+  </div>
+  <div class="card"><h3 class="noprint">3. Pratinjau Label <em class="mut" id="bcCnt"></em></h3><div id="printArea"></div></div>
 </section>
 
 <!-- STOCK OPNAME -->
@@ -188,7 +213,7 @@
   <input type="file" id="vFile" accept="image/*" capture="environment" hidden>
   <div class="row"><button class="btn" id="oSave">Simpan Opname</button><button class="btn sec" id="oCancel">Batal</button></div>
 </form></dialog>
-<datalist id="dlKat"></datalist><datalist id="dlLokasi"></datalist>
+<datalist id="dlKat"></datalist><datalist id="dlLokasi"></datalist><datalist id="dlNama"></datalist>
 <div class="toast" id="toast"></div>
 <script src="script.js"></script>
 </body>
