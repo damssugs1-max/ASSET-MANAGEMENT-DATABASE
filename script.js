@@ -5,8 +5,8 @@ const now = new Date(), nf = n => Number(n).toLocaleString('id-ID');
 const cfg = Object.assign({periode: now.toISOString().slice(0,7), petugas: '', co: '', wajibFoto: '1'}, JSON.parse(localStorage.getItem('assetpro') || '{}'));
 let S = {total:0, sudah:0, belum:0, rows:[]}, xlsRows = [], scanner = null, curAsset = null;
 
-const CAT = { ok:['Sesuai','#16a34a'], nf:['Belum Ditemukan','#f59e0b'], rl:['Pindah Lokasi','#3b82f6'], dm:['Rusak / Hilang','#ef4444'] };
-const cat = r => r.status === 'Belum Opname' ? 'nf' : /^(Rusak|Hilang)/.test(r.kondisi) ? 'dm' : r.status === 'Lokasi Berbeda' ? 'rl' : 'ok';
+const CAT = { ok:['Sesuai','#16a34a'], nf:['Belum Ditemukan','#f59e0b'], rl:['Pindah Lokasi','#3b82f6'], dm:['Perlu Perhatian','#ef4444'] };
+const cat = r => r.status === 'Belum Opname' ? 'nf' : (r.status === 'Perlu Perhatian' || /^(Rusak|Hilang)/.test(r.kondisi)) ? 'dm' : r.status === 'Lokasi Berbeda' ? 'rl' : 'ok';
 const badge = r => { const c = cat(r); return `<span class="badge s-${c}">${CAT[c][0]}</span>`; };
 
 async function api(fn, ...args){
@@ -56,7 +56,7 @@ function render(){
   $('#bellN').textContent = cnt.rl + cnt.dm;
   // laporan
   $('#lapStats').innerHTML = `<div><b>${nf(S.total)}</b>Total Aset</div>` + Object.keys(CAT).map(k=>`<div><b style="color:${CAT[k][1]}">${nf(cnt[k])}</b>${CAT[k][0]}</div>`).join('');
-  lineChart(); renderActs(); renderHasil(); renderPick();
+  lineChart(); renderActs(); renderHasil(); renderPick(); renderOp();
 }
 
 function lineChart(){
@@ -80,8 +80,8 @@ const fotoCell = r => [['Kode Aset', r.fotoKode], ['Fisik Aset', r.fotoFisik]].f
 const peta = r => (r.lat !== null && r.lat !== undefined && r.lat !== '') ? `${r.alamat ? esc(r.alamat) + '<br>' : ''}<a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">Lihat peta</a>` : '-';
 function renderHasil(){
   const q = $('#hQ').value.toLowerCase(), st = $('#hStatus').value;
-  const list = S.rows.filter(r=>(!st||cat(r)===st) && (r.kode+r.nama+r.lokasi).toLowerCase().includes(q)).slice(0,500);
-  $('#tbHasil').innerHTML = list.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.lokasi)}</td><td>${badge(r)}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.waktu||'-')}</td><td>${esc(r.petugas||'-')}</td><td>${fotoCell(r)}</td><td style="white-space:normal;min-width:230px">${peta(r)}</td></tr>`).join('') || '<tr><td colspan="9" class="mut">Tidak ada data</td></tr>';
+  const list = S.rows.filter(r=>(!st||cat(r)===st) && (r.kode+r.nama+r.kategori+r.lokasi+r.lokasiAktual).toLowerCase().includes(q)).slice(0,500);
+  $('#tbHasil').innerHTML = list.map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.kategori||'-')}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.lokasi||'-')}</td><td>${esc(r.lokasiAktual||'-')}</td><td>${badge(r)}</td><td>${esc(r.petugas||'-')}</td><td>${esc(r.waktu||'-')}</td><td>${fotoCell(r)}</td><td style="white-space:normal;min-width:230px">${peta(r)}</td></tr>`).join('') || '<tr><td colspan="11" class="mut">Tidak ada data</td></tr>';
 }
 $('#hQ').oninput = renderHasil; $('#hStatus').onchange = renderHasil;
 
@@ -191,14 +191,18 @@ function stopGeo(){ if(geoWatch!==null){ navigator.geolocation.clearWatch(geoWat
 function resetSlots(){ ['kode','fisik'].forEach(j=>{ $('#th-'+j).innerHTML=''; $('#sl-'+j).classList.remove('done'); }); }
 function setPhoto(w, d){ photos[w] = d; $('#th-'+w).innerHTML = `<img src="${d}" alt="">`; $('#sl-'+w).classList.add('done'); }
 
+const picList = ()=>OPSI.pic.includes(cfg.petugas) || !cfg.petugas ? OPSI.pic : [cfg.petugas, ...OPSI.pic];
 function openForm(code){
   code = String(code||'').trim().toLowerCase(); if(!code) return;
   const a = S.rows.find(r=>r.kode.toLowerCase()===code);
   if(!a) return toast('Aset tidak ditemukan: ' + code);
+  if(!cfg.petugas){ stopCam(); go('opname'); $('#picSel').focus(); return toast('Pilih PIC Stock Opname terlebih dulu'); }
   stopCam(); stopVid(); curAsset = a; photos = {kode:null, fisik:null}; resetSlots();
   if(navigator.vibrate) navigator.vibrate(100);
-  $('#oKode').value = a.kode; $('#oNama').value = a.nama; $('#oLokS').value = a.lokasi; $('#oLokA').value = a.lokasi;
-  $('#oKon').value = /^(Rusak|Hilang)/.test(a.kondisi||'') ? a.kondisi : 'Baik'; $('#oCat').value = '';
+  $('#oKode').value = a.kode; $('#oNama').value = a.nama; $('#oKat').value = a.kategori || '-';
+  $('#oLokS').value = a.lokasi; $('#oLokA').value = a.lokasiAktual || a.lokasi; $('#oCat').value = '';
+  $('#oKon').innerHTML = opts(!a.kondisi || OPSI.kondisi.includes(a.kondisi) ? OPSI.kondisi : [...OPSI.kondisi, a.kondisi], a.kondisi || 'Baik');
+  $('#oPic').innerHTML = opts(picList(), cfg.petugas);
   $('#dlg').showModal(); startGeo();
 }
 $('#dlg').addEventListener('close', ()=>{ stopGeo(); stopVid(); });
@@ -230,7 +234,7 @@ function stamp(src, w, h){
   x.font = `600 ${fs}px Arial, sans-serif`; x.textBaseline = 'top';
   const waktu = new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false}) + ' WIB';
   const loc = !geo ? 'Lokasi: tidak tersedia' : 'Lokasi: ' + (geo.alamat || `${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)}`);
-  const lines = [...wrap(x, `[${JENIS[vWhich]}] ${curAsset.kode} - ${curAsset.nama}`, maxW).slice(0,2), ...wrap(x, loc, maxW).slice(0,3), 'Waktu: ' + waktu];
+  const lines = [...wrap(x, `[${JENIS[vWhich]}] ${curAsset.kode} - ${curAsset.nama}`, maxW).slice(0,2), 'PIC Stock Opname: ' + ($('#oPic').value || cfg.petugas), ...wrap(x, loc, maxW).slice(0,3), 'Waktu: ' + waktu];
   const bh = lines.length*lh + fs;
   x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, ch-bh, cw, bh);
   x.fillStyle = '#fff'; lines.forEach((t,i)=>x.fillText(t, fs*.6, ch-bh + fs*.5 + i*lh));
@@ -247,12 +251,13 @@ $('#vFile').onchange = e=>{
 };
 
 $('#oSave').onclick = guard(async ()=>{
+  if(!$('#oPic').value) return toast('PIC Stock Opname wajib dipilih');
   if(cfg.wajibFoto==='1' && (!photos.kode || !photos.fisik)) return toast('Foto dokumentasi Kode Aset dan Fisik Aset wajib diambil');
   const b = $('#oSave'); b.disabled = true; b.textContent = 'Mengunggah...';
   try{
     const up = j => photos[j] ? api('uploadFoto', {kode:curAsset.kode, jenis:j, data:photos[j]}) : Promise.resolve('');
     const [fk, ff] = await Promise.all([up('kode'), up('fisik')]);
-    const r = await api('saveOpname', {kode:curAsset.kode, periode:cfg.periode, petugas:cfg.petugas, lokasiAktual:$('#oLokA').value,
+    const r = await api('saveOpname', {kode:curAsset.kode, periode:cfg.periode, petugas:$('#oPic').value, lokasiAktual:$('#oLokA').value,
       kondisi:$('#oKon').value, catatan:$('#oCat').value, fotoKode:fk, fotoFisik:ff,
       alamat: geo ? (geo.alamat || '') : '', lat: geo ? geo.lat : null, lng: geo ? geo.lng : null, akurasi: geo ? geo.acc : null});
     $('#dlg').close(); toast(`✔ ${r.nama} → ${r.status}`); refresh();
@@ -306,16 +311,70 @@ $('#btnXls').onclick = ()=>{
   XLSX.writeFile(wb, `laporan_opname_${cfg.periode}.xlsx`);
 };
 $('#btnLapPrint').onclick = ()=>window.print();
+const saveCfg = ()=>localStorage.setItem('assetpro', JSON.stringify(cfg));
 $('#btnSet').onclick = ()=>{
-  cfg.periode = $('#sPeriode').value.trim() || cfg.periode; cfg.petugas = $('#sUser').value.trim(); cfg.co = $('#sCo').value.trim(); cfg.wajibFoto = $('#sFoto').value;
-  localStorage.setItem('assetpro', JSON.stringify(cfg)); applyCfg(); toast('Pengaturan tersimpan'); refresh();
+  cfg.periode = $('#sPeriode').value.trim() || cfg.periode; cfg.co = $('#sCo').value.trim(); cfg.wajibFoto = $('#sFoto').value;
+  saveCfg(); applyCfg(); toast('Pengaturan tersimpan'); refresh();
 };
 function applyCfg(){
-  $('#sPeriode').value = cfg.periode; $('#sUser').value = cfg.petugas; $('#sCo').value = cfg.co; $('#sFoto').value = cfg.wajibFoto;
+  $('#sPeriode').value = cfg.periode; $('#sCo').value = cfg.co; $('#sFoto').value = cfg.wajibFoto;
   $('#uname').textContent = cfg.petugas || 'Admin'; $('#avatar').textContent = (cfg.petugas || 'A')[0].toUpperCase();
 }
 $('#qaHelp').onclick = ()=>toast('Alur: Upload Excel → Cetak Barcode → Scan/Opname → Laporan');
 $('#qaAdm').onclick = ()=>toast('Hubungi administrator sistem Anda.');
 $('#bell').onclick = ()=>{ $('#hStatus').value = ''; go('hasil'); };
 $('#today').textContent = now.toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'});
-applyCfg(); refresh();
+
+/* ---------- Master dropdown (kategori, kondisi, lokasi, PIC) ---------- */
+let OPSI = {kategori:[], kondisi:['Baik','Rusak Ringan','Rusak Berat','Hilang'], lokasi:[], pic:[]};
+const MASTER = [['kategori','Kategori Aset','Contoh: Elektronik'], ['kondisi','Kondisi Aset','Contoh: Baik'], ['lokasi','Lokasi','Contoh: Ruang IT'], ['pic','PIC Stock Opname','Nama petugas']];
+function opts(arr, sel, ph){ return (ph !== undefined ? `<option value="">${ph}</option>` : '') + arr.map(v=>`<option${v===sel?' selected':''}>${esc(v)}</option>`).join(''); }
+async function loadOpsi(){
+  try{ const o = await api('getOpsi'); OPSI = Object.assign(OPSI, o); if(!OPSI.kondisi.length) OPSI.kondisi = ['Baik','Rusak Ringan','Rusak Berat','Hilang']; }catch(e){}
+  renderOpsi();
+}
+function renderOpsi(){
+  $('#dlKat').innerHTML = OPSI.kategori.map(v=>`<option value="${esc(v)}">`).join('');
+  $('#dlLokasi').innerHTML = OPSI.lokasi.map(v=>`<option value="${esc(v)}">`).join('');
+  $('#picSel').innerHTML = opts(picList(), cfg.petugas, OPSI.pic.length ? '- Pilih PIC -' : '- Tambahkan PIC di Pengaturan -');
+  $('#masterGrid').innerHTML = MASTER.map(([j, t, ph])=>`<div class="mbox"><b>${t}</b>
+    <div class="pills">${OPSI[j].map(v=>`<span class="pill">${esc(v)}<button data-ed="${j}" data-v="${esc(v)}" title="Ubah">✎</button><button data-rm="${j}" data-v="${esc(v)}" title="Hapus">✕</button></span>`).join('') || '<span class="mut">Belum ada pilihan</span>'}</div>
+    <div class="row"><input data-in="${j}" placeholder="${ph}"><button class="btn" data-add="${j}">Tambah</button></div></div>`).join('');
+}
+$('#masterGrid').addEventListener('click', guard(async e=>{
+  const t = e.target.closest('button'); if(!t) return;
+  if(t.dataset.add){
+    const inp = $(`[data-in="${t.dataset.add}"]`), v = inp.value.trim(); if(!v) return;
+    await api('addOpsi', t.dataset.add, v); toast('Ditambahkan: ' + v);
+  } else if(t.dataset.rm){
+    if(!confirm(`Hapus pilihan "${t.dataset.v}"?`)) return;
+    await api('deleteOpsi', t.dataset.rm, t.dataset.v); toast('Dihapus');
+  } else if(t.dataset.ed){
+    const n = prompt('Ubah nama pilihan:', t.dataset.v); if(!n || n.trim() === t.dataset.v) return;
+    await api('renameOpsi', t.dataset.ed, t.dataset.v, n.trim()); toast('Diubah (data aset lama tidak ikut berubah)');
+  } else return;
+  await loadOpsi();
+}));
+$('#masterGrid').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.dataset.in){ e.preventDefault(); $(`[data-add="${e.target.dataset.in}"]`).click(); } });
+$('#picSel').onchange = ()=>{ cfg.petugas = $('#picSel').value; saveCfg(); applyCfg(); };
+
+/* ---------- Daftar aset di Stock Opname ---------- */
+let opLimit = 100;
+function renderOp(){
+  const cnt = {ok:0, nf:0, rl:0, dm:0}; S.rows.forEach(r=>cnt[cat(r)]++);
+  const pct = S.total ? S.sudah/S.total*100 : 0;
+  $('#opBar').style.width = pct + '%'; $('#opPct').textContent = pct.toFixed(1).replace('.', ',') + '%';
+  $('#opTxt').textContent = `${nf(S.sudah)} dari ${nf(S.total)} aset sudah diperiksa`;
+  $('#opChips').innerHTML = Object.keys(CAT).map(k=>`<span class="badge s-${k}">${CAT[k][0]}: ${nf(cnt[k])}</span>`).join('');
+  $('#opPer').value = cfg.periode;
+  const q = $('#opQ').value.toLowerCase(), f = $('#opF').value;
+  const list = S.rows.filter(r=>{ const c = cat(r); return (!f || (f === 'done' ? c !== 'nf' : c === f)) && (r.kode+r.nama+r.kategori+r.lokasi+r.lokasiAktual).toLowerCase().includes(q); });
+  $('#tbOp').innerHTML = list.slice(0, opLimit).map(r=>`<tr><td><b>${esc(r.kode)}</b></td><td>${esc(r.nama)}</td><td>${esc(r.kategori||'-')}</td><td>${esc(r.kondisi||'-')}</td><td>${esc(r.lokasi||'-')}</td><td>${esc(r.lokasiAktual||'-')}</td><td>${badge(r)}</td><td><button class="btn sec sm" data-chk="${esc(r.kode)}">Periksa</button></td></tr>`).join('') || '<tr><td colspan="8" class="mut">Tidak ada aset</td></tr>';
+  $('#opMore').hidden = list.length <= opLimit; $('#opMore').textContent = `Tampilkan lebih banyak (${nf(list.length - opLimit)} lagi)`;
+}
+$('#opQ').oninput = ()=>{ opLimit = 100; renderOp(); };
+$('#opF').onchange = ()=>{ opLimit = 100; renderOp(); };
+$('#opMore').onclick = ()=>{ opLimit += 200; renderOp(); };
+$('#tbOp').onclick = e=>{ const b = e.target.closest('[data-chk]'); if(b) openForm(b.dataset.chk); };
+
+applyCfg(); refresh(); loadOpsi();
