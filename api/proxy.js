@@ -1,5 +1,5 @@
 // Vercel Function: API aplikasi -> Supabase (REST). Kunci rahasia hanya ada di Environment Variables.
-const ALLOWED = ['getAssets','getAssetByCode','addAsset','addAssetsBulk','deleteAsset','saveOpname','getRekap'];
+const ALLOWED = ['getAssets','getAssetByCode','addAsset','addAssetsBulk','deleteAsset','saveOpname','getRekap','uploadFoto'];
 const enc = encodeURIComponent;
 const fmt = w => w ? new Date(w).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).slice(0, 16) : '';
 
@@ -31,6 +31,22 @@ async function all(path) {            // ambil semua baris (Supabase membatasi 1
     off += 1000;
   }
   return out;
+}
+
+const BUCKET = 'dokumentasi';
+const sbBase = () => (process.env.SUPABASE_URL || '').trim().replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
+const putFile = (path, buf) => fetch(sbBase() + '/storage/v1/object/' + BUCKET + '/' + path,
+  { method: 'POST', headers: hdr({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }), body: buf });
+
+async function storageUpload(path, buf) {
+  let r = await putFile(path, buf);
+  if (r.ok) return;
+  const t = await r.text();
+  if (!/bucket not found/i.test(t) && r.status !== 404) throw new Error('Upload foto gagal: ' + t);
+  const c = await fetch(sbBase() + '/storage/v1/bucket', { method: 'POST', headers: hdr(), body: JSON.stringify({ id: BUCKET, name: BUCKET, public: true }) });
+  if (!c.ok) throw new Error('Gagal membuat bucket penyimpanan: ' + (await c.text()));
+  r = await putFile(path, buf);
+  if (!r.ok) throw new Error('Upload foto gagal: ' + (await r.text()));
 }
 
 async function nextN() {
@@ -89,6 +105,17 @@ const fns = {
     return added;
   },
 
+  async uploadFoto(d) {
+    const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(d.data || ''));
+    if (!m) throw new Error('Format foto tidak valid');
+    const buf = Buffer.from(m[1], 'base64');
+    if (buf.length > 3 * 1024 * 1024) throw new Error('Ukuran foto terlalu besar');
+    const safe = String(d.kode || 'x').replace(/[^A-Za-z0-9_-]/g, '_');
+    const path = safe + '/' + Date.now() + '-' + (d.jenis === 'fisik' ? 'fisik' : 'kode') + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+    await storageUpload(path, buf);
+    return sbBase() + '/storage/v1/object/public/' + BUCKET + '/' + path;
+  },
+
   async deleteAsset(kode) {
     await sb('assets?kode=eq.' + enc(kode), { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
     return true;
@@ -104,7 +131,9 @@ const fns = {
     const periode = d.periode || new Date().toISOString().slice(0, 7);
     await sb('opname', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: {
       periode, kode: a.kode, nama: a.nama, lokasi_sistem: a.lokasi, lokasi_aktual: lokAkt,
-      kondisi, catatan: d.catatan || '', petugas: d.petugas || '', status } });
+      kondisi, catatan: d.catatan || '', petugas: d.petugas || '', status,
+      foto_kode: d.fotoKode || null, foto_fisik: d.fotoFisik || null,
+      lat: d.lat ?? null, lng: d.lng ?? null, akurasi: d.akurasi ?? null } });
     await sb('assets?kode=eq.' + enc(a.kode), { method: 'PATCH', headers: { Prefer: 'return=minimal' },
       body: { kondisi, last_opname: new Date().toISOString() } });
     return { status, nama: a.nama };
@@ -112,7 +141,7 @@ const fns = {
 
   async getRekap(periode) {
     const assets = await all('assets?select=kode,nama,lokasi&order=kode.asc');
-    const ops = await all('opname?select=kode,waktu,kondisi,petugas,catatan,status&periode=eq.' + enc(periode) + '&order=waktu.asc,id.asc');
+    const ops = await all('opname?select=kode,waktu,kondisi,petugas,catatan,status,foto_kode,foto_fisik,lat,lng&periode=eq.' + enc(periode) + '&order=waktu.asc,id.asc');
     const latest = {};
     ops.forEach(o => { latest[o.kode] = o; });
     let sudah = 0;
@@ -120,7 +149,8 @@ const fns = {
       const o = latest[a.kode];
       if (o) sudah++;
       return { kode: a.kode, nama: a.nama, lokasi: a.lokasi || '', status: o ? o.status : 'Belum Opname',
-        kondisi: o ? o.kondisi : '', waktu: o ? fmt(o.waktu) : '', petugas: o ? o.petugas : '', catatan: o ? o.catatan : '' };
+        kondisi: o ? o.kondisi : '', waktu: o ? fmt(o.waktu) : '', petugas: o ? o.petugas : '', catatan: o ? o.catatan : '',
+        fotoKode: o ? o.foto_kode : null, fotoFisik: o ? o.foto_fisik : null, lat: o ? o.lat : null, lng: o ? o.lng : null };
     });
     return { total: assets.length, sudah, belum: assets.length - sudah, rows };
   }
